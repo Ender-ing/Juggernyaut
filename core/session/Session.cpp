@@ -4,7 +4,10 @@
 **/
 
 #include "Session.hpp"
+
+// Common headers
 #include "common/utility.hpp"
+#include "common/crashBreadcrumb.hpp"
 
 namespace Session {
     // (Internal) flat-vector lookup helpers
@@ -69,6 +72,11 @@ namespace Session {
     }
     void Session::resolveUnitImports(const File *sourceFile, CompilationUnitState &unitState,
         const std::vector<Parser::ImportRequest> &imports, std::vector<SourceId> &worklist) {
+        if (sourceFile == nullptr) {
+            return;
+        }
+        Common::Debug::TaskScope taskScope("Session::Imports", sourceFile->canonical.c_str());
+
         // Clear old outgoing dependency edges
         for (SourceId oldDepId : unitState.dependencies) {
             if (CompilationUnitState *depUnit = findUnit(this->units, oldDepId)) {
@@ -144,6 +152,11 @@ namespace Session {
             }
 
             worklist.push_back(depFile->id);
+
+            // Trigger relevant events
+            if (this->hooks.onContextQueued != nullptr) {
+                this->hooks.onContextQueued(depUnit.file);
+            }
         }
     }
     bool Session::runParserStage() {
@@ -154,6 +167,13 @@ namespace Session {
         Parser::Parser parser = this->createConfiguredParser();
 
         std::vector<SourceId> worklist = this->entryPoints; // Copy entry points!
+        if (this->hooks.onContextQueued != nullptr) {
+            for (SourceId entryId : worklist) {
+                if (const File *entryFile = this->vfs->readFile(entryId)) {
+                    this->hooks.onContextQueued(entryFile);
+                }
+            }
+        }
 
         while (!worklist.empty()) {
             const SourceId currentId = worklist.back();
@@ -187,6 +207,13 @@ namespace Session {
                 // Add dependencies to the work list!
                 for (SourceId depId : unit.dependencies) {
                     worklist.push_back(depId);
+
+                    if (this->hooks.onContextQueued != nullptr) {
+                        if (const CompilationUnitState *depUnit = findUnit(this->units, depId);
+                            depUnit != nullptr && !depUnit->isVisited && depUnit->file != nullptr) {
+                            this->hooks.onContextQueued(depUnit->file);
+                        }
+                    }
                 }
 
                 continue;
@@ -321,13 +348,34 @@ namespace Session {
             return;
         }
 
+        // NOTICE: Starting from here, analysis will be target dependent!
+        // GOAL: To offer helpful diagnostics about unused code in the language server
+        // ISSUE: Exploring each logical branch is too costly
+        // #1: Limiting these special checks to main entry jug.toml projects
+        // #2: Marking non-branching logical AST components beforehand
+        // #3: Never throw away symbols/data from inactive code!
+        //     Instead, all data strucutres must include a dead/ghost flag.
+        // #4: Implement an speculative mode for all stages for inactive code
+        //     (which uses normal & dead/ghost data)
+        // #5: Tag semnatic checks that aren't affected by ambiguity and allow them
+        //     to run in speculative mode.
+
+        // Planned semnatic speculative mode special checks:
+        // - unambiguous type matching
+        // - alive & ghost symbol-probing (for functions, variables, and types)
+
         // [STAGE 4] Semantic
         if (this->configs.terminateAfter == Stage::Semantic) {
             return;
         }
 
+        // Planned IaRC speculative mode special checks:
+        // - Checking expected type-stripped variable/function signatures
+
         // [STAGE 5] IaRC
-        // Description: Flagging unreachable code, checking for expected functions, etc.
+        // Description: Flagging unreachable code, checking for expected functions in a certain target, etc.
+        // (Basiclly pruning the AST for final code generation,
+        // and doing simple checks that the back-end is expecting from the projects)
         // ...
     }
 

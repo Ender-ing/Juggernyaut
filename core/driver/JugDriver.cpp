@@ -135,6 +135,11 @@ namespace Driver::JugDriver {
     UnitId JugDriver::createUnit(const Setup *setup) {
         const UnitId id = static_cast<UnitId>(this->units.size());
         this->units.emplace_back(this->host.vfs, setup, UnitConfigs{}, UnitHooks{
+            .onContextQueued = [this](const Data::Host::File *file) {
+                if (this->configs.hooks.units.onContextQueued != nullptr) {
+                    this->configs.hooks.units.onContextQueued(file);
+                }
+            },
             .onContextSkip = [this](const Data::Host::File *file) {
                 if (this->configs.hooks.unitSources.onContextSkip != nullptr) {
                     this->configs.hooks.unitSources.onContextSkip(file);
@@ -285,11 +290,21 @@ namespace Driver::JugDriver {
             // Exit VFS Safe Mode BEFORE releasing `runMtx` and BEFORE `onRunFinished`
             Helper::SafeModeScope safeScope(vfs, true);
 
+            if (this->configs.hooks.driver.onSetupStart != nullptr) {
+                this->configs.hooks.driver.onSetupStart();
+            }
+
             this->drainPendingPaths(true);
             this->refreshSetups();
             if (!this->refreshDependencyGraph()) {
                 return false;
             }
+
+            // Trigger relevent events
+            if (this->configs.hooks.driver.onSetupFinished != nullptr) {
+                this->configs.hooks.driver.onSetupFinished();
+            }
+
             this->runUnits();
         }
 
