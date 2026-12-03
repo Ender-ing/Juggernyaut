@@ -344,6 +344,10 @@ namespace Session {
 
         // [STAGE 3] Transformer
         // Description: Lowers the AST and readies it for semantic analysis
+        // Note: Syntax errors are to be ignored during semantic analysis.
+        //      In order to catch as many errors as possible, clean sub-trees
+        //      need to be processed. 
+        //      As such, the transformer needs to lower valid subtrees
         if (this->configs.terminateAfter == Stage::Transformer) {
             return;
         }
@@ -365,6 +369,7 @@ namespace Session {
         // - alive & ghost symbol-probing (for functions, variables, and types)
 
         // [STAGE 4] Semantic
+        // NOTE: only valid subtrees are processed!
         if (this->configs.terminateAfter == Stage::Semantic) {
             return;
         }
