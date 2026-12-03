@@ -1,6 +1,8 @@
 # Juggernyaut
 
-An experimental general-purpose programming language with *no particular purpose* in the making!
+Juggernyaut is an experimental, statically managed, general-purpose systems language prioritizing zero-hidden-overhead.
+Every allocation, ownership transfer, caching penalty, and memory cost must be syntactically visible.
+*Writing efficent code should be easy, and writing inefficent code should be tedious.*
 
 > [!NOTE]
 > On Windows, Developer Mode must be enabled to allow symbolic linking without the need for elevated user privileges!
