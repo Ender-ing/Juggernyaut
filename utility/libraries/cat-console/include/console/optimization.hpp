@@ -13,5 +13,7 @@ namespace Console {
         extern JUG_CAT_CONSOLE_API void optimize() ;
         extern JUG_CAT_CONSOLE_API void revert() ;
         extern JUG_CAT_CONSOLE_API void safetyCheck() ;
+        extern JUG_CAT_CONSOLE_API void responsiveFlush(bool force = false) ;
+        extern JUG_CAT_CONSOLE_API void flushPending() ;
     }
 }

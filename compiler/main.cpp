@@ -58,9 +58,8 @@ namespace Helper {
         }
     }
 
-    void printDiagnosticToConsole(const std::string &uri, const Diagnostic &diag) {
-        auto reportGuard = Console::acquireReportLock();
-
+    // Caller must hold `Console::acquireReportLock()`
+    void printDiagnosticToConsoleLocked(const std::string &uri, const Diagnostic &diag) {
         if (!uri.empty()) {
             Console::IndividualReport::path = uri;
             Console::IndividualReport::startLine = diag.range.start.line;
@@ -128,7 +127,7 @@ int main(int argc, const char *argv[]) {
     // (Basically allowing the default protocol to take effect)
     if (!Base::InitialConfigs::Technical::shouldSkipDefaultInitialization(argc, argv)) {
         // This is done to allow flags like --version to function normally
-        Console::initalize({
+        Console::initialize({
             "Juggernyaut Compiler",
             Base::Info::version,
             Base::Info::build,
@@ -182,16 +181,31 @@ int main(int argc, const char *argv[]) {
         driver.configs.hooks,
         DiagnosticsManager::ManagerCallbacks{
             .onFileFlush = [](const std::string &uri, const std::vector<Diagnostic> &diags) {
-                for (const Diagnostic &d : diags) {
-                    Helper::printDiagnosticToConsole(uri, d);
+                if (diags.empty()) {
+                    return;
                 }
+                auto reportGuard = Console::acquireReportLock();
+                for (const Diagnostic &d : diags) {
+                    Helper::printDiagnosticToConsoleLocked(uri, d);
+                }
+                Console::Optimization::responsiveFlush(Base::InitialConfigs::Technical::hotDiagnostics);
             },
             .onComponentFlush = [](const Diagnostic &d) {
-                Helper::printDiagnosticToConsole("", d);
+                auto reportGuard = Console::acquireReportLock();
+                Helper::printDiagnosticToConsoleLocked("", d);
+                Console::Optimization::responsiveFlush(Base::InitialConfigs::Technical::hotDiagnostics);
             }
         },
         diagMode
     );
+
+    // Drain any coalesced diagnostic tail at major phase boundaries
+    auto flushStageConsoleTail = []() {
+        auto reportGuard = Console::acquireReportLock();
+        Console::Optimization::flushPending();
+    };
+    driver.configs.hooks.driver.onSetupFinished << flushStageConsoleTail;
+    driver.configs.hooks.driver.onRunFinished << flushStageConsoleTail;
 
     // Activate `[  0%]` progress tracking for pipeline execution
     Console::Progress::reset(0);

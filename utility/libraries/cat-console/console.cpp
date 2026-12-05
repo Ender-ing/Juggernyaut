@@ -218,7 +218,7 @@ namespace Console {
         Internal::startClock();
     };
 
-    void initalize(const InitializationData &data) {
+    void initialize(const InitializationData &data) {
         Internal::initialize(data); //TMP
     }
 

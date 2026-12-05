@@ -101,7 +101,7 @@ namespace Console {
 
     // Initalise protocol
     using InitializationData = Internal::InitializationData;
-    extern JUG_CAT_CONSOLE_API void initalize(const InitializationData &data) ;
+    extern JUG_CAT_CONSOLE_API void initialize(const InitializationData &data) ;
 
     // For actions that require minimal finalisation!
     extern JUG_CAT_CONSOLE_API bool minimalProtocolFinalization;
