@@ -10,10 +10,20 @@
 
 namespace Console {
     namespace Source {
-        struct Offsets {
-            size_t start = 0;
-            size_t end = 0;
-        };
-        extern JUG_CAT_CONSOLE_API std::string extractRange(const std::string& path, size_t startLine, size_t endLine, bool &paddedStart) ;
+        using RangeExtractor = std::function<bool(
+            const std::string &path,
+            size_t startLine,
+            size_t endLine,
+            bool &paddedStart,
+            std::string &outFrame)>;
+
+        extern JUG_CAT_CONSOLE_API void setRangeExtractor(RangeExtractor extractor) ;
+        extern JUG_CAT_CONSOLE_API void clearRangeExtractor() noexcept ;
+
+        extern JUG_CAT_CONSOLE_API std::string extractRange(
+            const std::string &path,
+            size_t startLine,
+            size_t endLine,
+            bool &paddedStart) ;
     }
 }

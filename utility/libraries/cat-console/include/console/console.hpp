@@ -16,6 +16,7 @@
 #include "initialize.hpp"
 #include "finalize.hpp"
 #include "optimization.hpp"
+#include "source.hpp"
 
 // Pack the report function into a macro
 #define REPORT(...)                                                 \

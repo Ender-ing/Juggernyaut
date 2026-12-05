@@ -30,6 +30,9 @@ using DiagnosticsManager = Data::Diagnostics::DiagnosticsManager<Diagnostic>;
 using Phase = Common::Progress::PipelinePhase;
 
 namespace Helper {
+    // Protected by `Console::acquireReportLock()`
+    const Data::Host::File *activeReportFile = nullptr;
+
     Console::ReportType getReportType(Data::Diagnostics::Severity severity) {
         switch (severity) {
         case Data::Diagnostics::Severity::Error:
@@ -60,6 +63,8 @@ namespace Helper {
 
     // Caller must hold `Console::acquireReportLock()`
     void printDiagnosticToConsoleLocked(const std::string &uri, const Diagnostic &diag) {
+        activeReportFile = diag.file;
+
         if (!uri.empty()) {
             Console::IndividualReport::path = uri;
             Console::IndividualReport::startLine = diag.range.start.line;
@@ -72,6 +77,8 @@ namespace Helper {
         Console::IndividualReport::stage = getStageName(diag.code);
 
         REPORT(Console::START_REPORT, getReportType(diag.severity), diag.message, Console::END_REPORT);
+
+        activeReportFile = nullptr;
     }
 
     void bindFrontEndProgress(Driver::Hooks &hooks, Common::Progress::ProgressTracker &tracker) {
@@ -207,9 +214,76 @@ int main(int argc, const char *argv[]) {
     driver.configs.hooks.driver.onSetupFinished << flushStageConsoleTail;
     driver.configs.hooks.driver.onRunFinished << flushStageConsoleTail;
 
+    // Hook cat-console source snippets to VFS (makes use of internal cache)
+    struct SourceHookGuard {
+        ~SourceHookGuard() noexcept { Console::Source::clearRangeExtractor(); }
+    } sourceHookGuard;
+    Console::Source::setRangeExtractor(
+        [vfs = docs.get()](const std::string &path, size_t startLine, size_t endLine,
+        bool &paddedStart, std::string &outFrame) -> bool {
+            const Data::Host::File *file =
+                (Helper::activeReportFile != nullptr && Helper::activeReportFile->canonical == path)
+                    ? Helper::activeReportFile
+                    : vfs->readFile(path);
+            if (file == nullptr || !file->isValid) {
+                return false;
+            }
+
+            const auto &buf = file->content;
+            if (startLine != 0u) {
+                paddedStart = true;
+                startLine -= 1u;
+            }
+            const size_t afterEndLine = std::max(startLine, endLine + 2u);
+
+            const auto clampLine = [](size_t ln) noexcept -> Data::Host::FileByte {
+                return ln > std::numeric_limits<Data::Host::FileByte>::max()
+                    ? std::numeric_limits<Data::Host::FileByte>::max()
+                    : static_cast<Data::Host::FileByte>(ln);
+            };
+
+            const Data::Host::FileByte startByte = buf.lineStartByte(clampLine(startLine));
+            const Data::Host::FileByte endByte   = buf.lineStartByte(clampLine(afterEndLine));
+            if (startByte >= endByte) {
+                outFrame.clear();
+                return true;
+            }
+
+            const std::string_view fullView = buf.view();
+            if (endByte <= fullView.size()) {
+                outFrame.assign(fullView.data() + startByte, endByte - startByte);
+            } else {
+                // Multi-piece FileBuffer fallback
+                outFrame.clear();
+                outFrame.reserve(endByte - startByte);
+                Data::Host::FileByte cur = startByte;
+                while (cur < endByte) {
+                    const std::string_view chunk = buf.getChunk(cur);
+                    if (chunk.empty()) {
+                        break;
+                    }
+                    const size_t take = std::min<size_t>(chunk.size(), endByte - cur);
+                    outFrame.append(chunk.data(), take);
+                    cur += static_cast<Data::Host::FileByte>(take);
+                }
+            }
+            return true;
+        }
+    );
+
     // Activate `[  0%]` progress tracking for pipeline execution
     Console::Progress::reset(0);
     progressTracker.begin();
+
+    // Check for flag-requested early termination
+    if (Base::InitialConfigs::Technical::terminateAfterActions) {
+        diagManager.manualFlushAll(true);
+        progressTracker.end(false);
+        Console::finalize(diagManager.getStats().filesVisited());
+        return Console::ProcessReport::programStatus;
+    }
+
+    // Now, you can begin feeding the front-end!
 
     // Add input files
     if (Base::InitialConfigs::Input::entryPaths.empty()) {
@@ -226,14 +300,6 @@ int main(int argc, const char *argv[]) {
         driver.addProject(configUri);
     } else {
         driver.processPaths(Base::InitialConfigs::Input::entryPaths);
-    }
-
-    // Check for requested termination
-    if (Base::InitialConfigs::Technical::terminateAfterActions) {
-        diagManager.manualFlushAll(true);
-        progressTracker.end(false);
-        Console::finalize(diagManager.getStats().filesVisited());
-        return Console::ProcessReport::programStatus;
     }
 
     // Run the front-end
