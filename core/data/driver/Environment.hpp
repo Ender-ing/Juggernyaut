@@ -24,6 +24,7 @@ namespace Data {
         struct BuildFlags {
             bool ignoreWarnings = false;
             bool treatWarningsAsErrors = false;
+            bool disableExternalModules = false;
 
             bool operator==(const BuildFlags&) const noexcept = default;
         };

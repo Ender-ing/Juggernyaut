@@ -149,7 +149,8 @@ namespace Driver {
                     if (const auto* flagsTbl = val.as_table()) {
                         static const std::unordered_map<std::string_view, bool BuildFlags::*> flagsMapping = {
                             { "ignore-warnings", &BuildFlags::ignoreWarnings },
-                            { "treat-warnings-as-errors", &BuildFlags::treatWarningsAsErrors }
+                            { "treat-warnings-as-errors", &BuildFlags::treatWarningsAsErrors },
+                            { "disable-external-modules", &BuildFlags::disableExternalModules}
                         };
                         for (const auto& [fKey, fVal] : *flagsTbl) {
                             std::string_view fk = fKey.str();
@@ -343,7 +344,7 @@ namespace Driver {
                     } else {
                         emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700005("expected 'build' to be a section table."), 700005);
                     }
-                } else if (sectionName == "dependencies") {
+                } else if (sectionName == "dependencies" && !nextBuild.flags.disableExternalModules) {
                     if (const auto* sub_tbl = val.as_table()) {
                         processDependenciesSection(emit, file, *sub_tbl, nextLocalDeps, nextOnlineDeps);
                     } else {

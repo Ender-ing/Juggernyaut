@@ -91,17 +91,20 @@ namespace Session {
         for (const Parser::ImportRequest &imp : imports) {
             if (imp.isExternal) {
                 const bool hasExternalDeps = this->env != nullptr &&
-                    (!this->env->localDeps.empty() || !this->env->onlineDeps.empty());
+                    (!(this->env->localDeps.empty()) || !(this->env->onlineDeps.empty()));
 
                 Diagnostic diag;
                 diag.file = sourceFile;
                 diag.range = imp.range;
-                if (hasExternalDeps) {
+                if (this->env != nullptr && this->env->build.flags.disableExternalModules) {
+                    USE_CODE(diag, Error, 600001);
+                } else {
+                    (void)hasExternalDeps;
+
+                    // TMP
                     diag.code = 1;
                     diag.message = "external resource inclusion is not supported yet.";
-                    diag.severity = Data::Diagnostics::Severity::Warning;
-                } else {
-                    USE_CODE(diag, Error, 600001);
+                    diag.severity = Data::Diagnostics::Severity::Error;
                 }
                 this->emitDiagnostic(diag);
 
