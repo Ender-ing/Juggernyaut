@@ -115,7 +115,7 @@ namespace Driver {
                     }
                 } else {
                     // UNKNOWN VARIABLE IN [package]
-                    emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[package]"), 700006);
+                    emitDiagnostic(emit, file, key.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[package]"), 700006);
                 }
             }
         }
@@ -173,7 +173,7 @@ namespace Driver {
                             std::string_view fk = fKey.str();
                             auto it = flagsMapping.find(fk);
                             if (it == flagsMapping.end()) {
-                                emitDiagnostic(emit, file, fVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[build.flags]"), 700006);
+                                emitDiagnostic(emit, file, fKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[build.flags]"), 700006);
                                 continue;
                             }
                             if (auto b = fVal.value<bool>()) {
@@ -187,7 +187,7 @@ namespace Driver {
                     }
                 } else {
                     // UNKNOWN VARIABLE IN [build]
-                    emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[build]"), 700006);
+                    emitDiagnostic(emit, file, key.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[build]"), 700006);
                 }
             }
         }
@@ -205,7 +205,7 @@ namespace Driver {
                     if (!isValidDepName(dep.name)) {
                         isValid = false;
 
-                        emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
+                        emitDiagnostic(emit, file, pkgKey.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
                     }
                     if (!isValidDepVersion(dep.version)) {
                         isValid = false;
@@ -228,7 +228,7 @@ namespace Driver {
                     if (!isValidDepName(name)) {
                         isValid = false;
 
-                        emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
+                        emitDiagnostic(emit, file, pkgKey.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
                     }
 
                     for (const auto& [propKey, propVal] : *depTable) {
@@ -263,7 +263,7 @@ namespace Driver {
                                 emitDiagnostic(emit, file, propVal.source(), Data::Diagnostics::Severity::Error, CODE_700016, 700016);
                             }
                         } else {
-                            emitDiagnostic(emit, file, propVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(prop), name), 700006);
+                            emitDiagnostic(emit, file, propKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(prop), name), 700006);
                         }
                     }
 
@@ -308,7 +308,7 @@ namespace Driver {
                 std::string_view fk = fKey.str();
                 auto it = debugMapping.find(fk);
                 if (it == debugMapping.end()) {
-                    emitDiagnostic(emit, file, fVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[debug]"), 700006);
+                    emitDiagnostic(emit, file, fKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[debug]"), 700006);
                     continue;
                 }
                 if (auto b = fVal.value<bool>()) {
