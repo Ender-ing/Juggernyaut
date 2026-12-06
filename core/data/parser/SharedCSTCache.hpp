@@ -19,7 +19,7 @@ namespace Data {
         using FileVersion = Data::Host::FileVersion;
         using CSTHandle = std::shared_ptr<void>;
 
-        struct CSTEntry {
+        struct JUG_DATA_API CSTEntry {
             FileId id = 0;
             FileVersion version = 0;
             CSTHandle tree = nullptr;

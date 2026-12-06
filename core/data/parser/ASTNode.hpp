@@ -24,7 +24,7 @@ namespace Data::Parser {
     // - All *SubKind values must be given a string representation in 'astSubKindName'
     // - All *Flags bit-flags must be given a string representation in 'astFlagName'
 
-    enum class ASTKind : uint16_t {
+    enum class JUG_DATA_API ASTKind : uint16_t {
         // Technical
         None = 0,  // Transparent wrapper / unset
         Dirty = 1, // Unparsed / syntax-error placeholder span
@@ -44,7 +44,7 @@ namespace Data::Parser {
     };
 
     // Semantic role this node occupies inside its parent ASTNode
-    enum class ASTRole : uint16_t {
+    enum class JUG_DATA_API ASTRole : uint16_t {
         None = 0, // Positional / unfielded child
 
         // Module & symbol relations
@@ -80,7 +80,7 @@ namespace Data::Parser {
     }
 
     // Half-open UTF-8 byte span `[start, end)` within `File::content`
-    struct ByteSpan {
+    struct JUG_DATA_API ByteSpan {
         FileByte start = 0;
         FileByte end = 0;
 
@@ -94,7 +94,7 @@ namespace Data::Parser {
     constexpr LexemeId INVALID_LEXEME_ID = ~LexemeId{0};
 
     // Final node (32B exact = 2 per 64B cache line: 8B header + 8B byte span + 8B child slice + 8B lexeme/payload)
-    struct ASTNode {
+    struct JUG_DATA_API ASTNode {
         ASTKind kind = ASTKind::None;
         ASTRole role = ASTRole::None;
         uint16_t subKind = 0;

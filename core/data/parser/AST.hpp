@@ -24,7 +24,7 @@
 
 namespace Data::Parser {
     // Formatting options for `AST::toSExpr`
-    struct ASTDumpOptions {
+    struct JUG_DATA_API ASTDumpOptions {
         bool pretty = false;        // Multi-line indented tree vs single-line S-expression
         bool includeSpans = false;  // Emit `@start..end` byte offsets on every node (`Dirty` always emits spans)
         bool includeLexemes = true; // Emit escaped `"..."` text for nodes with an interned `lexemeId`
