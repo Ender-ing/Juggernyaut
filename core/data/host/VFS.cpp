@@ -221,10 +221,16 @@ namespace Data {
                         break;
                     case FileChangeRequest::Kind::Reload:
                         this->fetchLocalFileContent(path);
+                        if (!op.edits.empty()) {
+                            this->editFileContent(path, op.edits);
+                        }
                         break;
                     case FileChangeRequest::Kind::Full:
                         default:
                         this->setFileContent(path, op.content);
+                        if (!op.edits.empty()) {
+                            this->editFileContent(path, op.edits);
+                        }
                         break;
                 }
             }
