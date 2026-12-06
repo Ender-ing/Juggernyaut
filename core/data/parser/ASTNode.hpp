@@ -61,10 +61,11 @@ namespace Data::Parser {
         constexpr uint16_t Encapsulate = 2u; // `import ... as ...;`
     }
     namespace SillySubKind {
-        constexpr uint16_t Cat         = 0u;
-        constexpr uint16_t Kitty       = 1u;
-        constexpr uint16_t Meow        = 2u;
-        constexpr uint16_t BadCode     = 3u;
+        constexpr uint16_t None        = 0u;
+        constexpr uint16_t Cat         = 1u;
+        constexpr uint16_t Kitty       = 2u;
+        constexpr uint16_t Meow        = 3u;
+        constexpr uint16_t BadCode     = 4u;
     }
 
     // Reserved & common bit-flags on `ASTNode::flags` (lower bits available per-ASTKind)
@@ -125,6 +126,7 @@ namespace Data::Parser {
             case ASTKind::StringLiteral:                                return "StringLiteral";
             case ASTKind::ImportStmt:                                   return "ImportStmt";
             case ASTKind::ImportLibrary:                                return "ImportLibrary";
+            case ASTKind::SillyStmt:                                    return "SillyStmt";
             default:                                                    return "?UnknownKind?";
         }
     }
@@ -146,6 +148,14 @@ namespace Data::Parser {
                 switch (subKind) {
                     case ImportSubKind::Discrete:                       return "Discrete";
                     case ImportSubKind::Encapsulate:                    return "Encapsulate";
+                    default:                                            return "";
+                }
+            case ASTKind::SillyStmt:
+                switch (subKind) {
+                    case SillySubKind::Cat:                             return "Cat";
+                    case SillySubKind::Kitty:                           return "Kitty";
+                    case SillySubKind::Meow:                            return "Meow";
+                    case SillySubKind::BadCode:                         return "BadCode";
                     default:                                            return "";
                 }
             default:
