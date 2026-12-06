@@ -175,7 +175,7 @@ namespace Parser {
             Visitors::CSTVisitor &visitor = Internal::getCSTVisitor();
             Lowering::ASTBuilder &builder = Internal::getASTBuilder();
 
-            builder.reset(file, &result.imports);
+            builder.reset(file, &result.imports, &this->hooks.onDiagnostic);
             visitor.configure(
                 Visitors::CSTVisitorConfigs{
                     .reportUnusedCSTNodes = this->env->debug.reportUnusedCSTNodes,
@@ -186,7 +186,7 @@ namespace Parser {
             taskScope.update("Parser::CSTToAST", file->canonical.c_str());
             visitor.visit(*tree, builder);
 
-            result.hasSyntaxErrors = visitor.hasSyntaxErrors();
+            result.hasSyntaxErrors = visitor.hasSyntaxErrors() || builder.hasLoweringErrors();
             result.ast = builder.takeAST();
 
             // Report (debug) data

@@ -27,6 +27,8 @@
 namespace Parser::Lowering {
     using File = Data::Host::File;
     using AST = Data::Parser::AST;
+    using Diagnostic = Data::Diagnostics::Diagnostic;
+    using ModifiableEvent = Data::Diagnostics::ModifiableEvent;
 
     // Workflow & Lifecycle:
     // 1. Setup (`reset`):
@@ -121,6 +123,10 @@ namespace Parser::Lowering {
             [[nodiscard]] Data::Parser::LexemeId internSourceLexeme(std::string_view sourceSlice) ;
             void finalizeFrame(ts::Node node, const SymbolRule &rule) ;
 
+            const ModifiableEvent *onDiagnostic = nullptr;
+            unsigned int emittedDiagnostics = 0u;
+            bool loweringErrors = false;
+
         public:
             explicit ASTBuilder(const LoweringTable *loweringTable = nullptr) noexcept;
             ~ASTBuilder() = default;
@@ -135,6 +141,7 @@ namespace Parser::Lowering {
 
             // Prepare builder for a new file parse
             void reset(const File *targetFile = nullptr, std::vector<ImportRequest> *importSink = nullptr,
+                const ModifiableEvent *diagnosticCallback = nullptr,
                 const LoweringTable *overrideTable = nullptr, void *perParseUserContext = nullptr) ;
 
             // `Visitors::CSTConsumer` interface
@@ -160,6 +167,15 @@ namespace Parser::Lowering {
 
             // Output extraction (clears transient per-file pointers & trims oversized scratch buffers)
             [[nodiscard]] std::unique_ptr<AST> takeAST() noexcept;
+
+            // Diagnostics
+            bool canEmitDiagnostics() const noexcept;
+            void emitDiagnostic(Diagnostic &diag) ;
+            void emitDiagnostic(ts::Node node, Diagnostic &diag) ;
+            void emitDiagnostic(ts::Node first, ts::Node last, Diagnostic &diag) ;
+            void emitDiagnostic(const ASTNode &node, Diagnostic &diag) ;
+            void emitDiagnostic(const ASTNode &first, const ASTNode &last, Diagnostic &diag) ;
+            [[nodiscard]] bool hasLoweringErrors() const noexcept;
     };
 }
 

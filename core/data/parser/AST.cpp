@@ -218,6 +218,14 @@ namespace Data::Parser {
             .end = Diagnostics::Position{.line = endPt.line, .character = endPt.column},
         };
     }
+    [[nodiscard]] Diagnostics::Range AST::rangeOf(const ASTNode &first, const ASTNode &last, const Host::File &sourceFile) const noexcept {
+        const Host::TextPoint startPt = sourceFile.content.pointAtByte(first.span.start);
+        const Host::TextPoint endPt = sourceFile.content.pointAtByte(last.span.end);
+        return Diagnostics::Range{
+            .start = Diagnostics::Position{.line = startPt.line, .character = startPt.column},
+            .end = Diagnostics::Position{.line = endPt.line, .character = endPt.column},
+        };
+    }
 
     // Iterative S-expression debug dump
     [[nodiscard]] std::string AST::toSExpr(ASTDumpOptions options, uint32_t rootIndex) const {

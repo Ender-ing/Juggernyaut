@@ -39,7 +39,8 @@ namespace Data::Parser {
 
         // Statements
         ImportStmt,
-        ImportLibrary
+        ImportLibrary,
+        SillyStmt
     };
 
     // Semantic role this node occupies inside its parent ASTNode
@@ -58,6 +59,12 @@ namespace Data::Parser {
         constexpr uint16_t None        = 0u;
         constexpr uint16_t Discrete    = 1u; // `import { ... } from ...;`
         constexpr uint16_t Encapsulate = 2u; // `import ... as ...;`
+    }
+    namespace SillySubKind {
+        constexpr uint16_t Cat         = 0u;
+        constexpr uint16_t Kitty       = 1u;
+        constexpr uint16_t Meow        = 2u;
+        constexpr uint16_t BadCode     = 3u;
     }
 
     // Reserved & common bit-flags on `ASTNode::flags` (lower bits available per-ASTKind)

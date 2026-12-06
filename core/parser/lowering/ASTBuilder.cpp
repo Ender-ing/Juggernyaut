@@ -8,12 +8,16 @@
 // C++ headers
 #include <algorithm>
 
+// CST range helpers
+#include "../internal/cstDiagnostics.hpp"
+
 namespace Parser::Lowering {
     namespace Helper {
         constexpr size_t MAX_RETAINED_STACK_CAPACITY = 512u;
         constexpr size_t MAX_RETAINED_PENDING_CAPACITY = 4096u;
         constexpr size_t MAX_RETAINED_LEXEME_BUCKETS = 4096u;
         constexpr size_t MAX_INITIAL_AST_RESERVE = 65536u; // ~2 MB cap on initial reserve
+        constexpr uint32_t MAX_LOWERING_DIAGNOSTICS = 500u;
         template <typename T>
         void resetBuffer(std::vector<T> &vec, bool trimExcess, size_t maxRetainedCap) noexcept {
             vec.clear();
@@ -107,15 +111,21 @@ namespace Parser::Lowering {
     }
 
     void ASTBuilder::reset(const File *targetFile, std::vector<ImportRequest> *importSink,
-        const LoweringTable *overrideTable, void *perParseUserContext) {
+        const ModifiableEvent *diagnosticCallback, const LoweringTable *overrideTable,
+        void *perParseUserContext) {
         this->clearScratch(false);
         if (overrideTable != nullptr) {
             this->table = overrideTable;
         }
         this->file = targetFile;
         this->imports = importSink;
+        this->onDiagnostic = (diagnosticCallback != nullptr && *diagnosticCallback != nullptr)
+            ? diagnosticCallback
+            : nullptr;
         this->userContext = perParseUserContext;
         this->ast = std::make_unique<AST>();
+        this->emittedDiagnostics = 0u;
+        this->loweringErrors = false;
 
         // ~1 AST node per 8 source bytes avoids repeated multi-megabyte vector reallocations
         if (targetFile != nullptr) {
@@ -386,6 +396,7 @@ namespace Parser::Lowering {
         this->clearScratch(true);
         this->file = nullptr;
         this->imports = nullptr;
+        this->onDiagnostic = nullptr;
         this->userContext = nullptr;
 
         // Shrink the AST
@@ -399,5 +410,78 @@ namespace Parser::Lowering {
         }
 
         return std::move(this->ast);
+    }
+
+    // Diagnostics
+    bool ASTBuilder::canEmitDiagnostics() const noexcept {
+        return this->onDiagnostic != nullptr &&
+               *this->onDiagnostic != nullptr &&
+               this->emittedDiagnostics < Helper::MAX_LOWERING_DIAGNOSTICS;
+    }
+    void ASTBuilder::emitDiagnostic(Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        ++(this->emittedDiagnostics);
+        diag.file = this->file;
+        (*this->onDiagnostic)(diag);
+        // Check for later modifications
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+    }
+    void ASTBuilder::emitDiagnostic(ts::Node node, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (!node.isNull()) {
+            diag.range = Internal::CSTDiagnostics::toRange(node);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(ts::Node first, ts::Node last, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (!first.isNull() && !last.isNull()) {
+            diag.range = Internal::CSTDiagnostics::toRange(first, last);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(const ASTNode &target, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (this->ast != nullptr && this->file != nullptr) {
+            diag.range = this->ast->rangeOf(target, *this->file);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(const ASTNode &first, const ASTNode &last, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (this->ast != nullptr && this->file != nullptr) {
+            diag.range = this->ast->rangeOf(first, last, *this->file);
+        }
+        this->emitDiagnostic(diag);
+    }
+    bool ASTBuilder::hasLoweringErrors() const noexcept {
+        return this->loweringErrors;
     }
 }

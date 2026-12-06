@@ -227,7 +227,7 @@ namespace Session {
             unit.contentRevision = file->version;
 
             Parser::ParseResult result = parser.parse(file);
-            unit.hasSyntaxErrors = result.hasSyntaxErrors;
+            unit.hasSyntaxErrors = unit.hasSyntaxErrors || result.hasSyntaxErrors;
             unit.completedStage = Stage::Parser;
 
             // Reserve capacity BEFORE taking `currentUnit` reference so `this->units` cannot reallocate inside `resolveUnitImports`
