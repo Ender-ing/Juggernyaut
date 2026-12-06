@@ -167,48 +167,22 @@ namespace Capabilities {
                 const std::string rawUri = std::string(params.textDocument.uri.path());
                 Common::Debug::TaskScope taskScope("LSP::DidChange", rawUri.c_str());
 
+
                 // Prepare for edits conversion
-                const Data::Host::File* file = driver.host.vfs->readFile(rawUri);
-                std::vector<Data::Host::ByteEdit> edits;
+                const bool isUTF8 = (activeEncoding == lsp::PositionEncodingKind::UTF8);
+                std::vector<Data::Host::TextEdit> edits;
                 edits.reserve(params.contentChanges.size());
 
-                // Handle UTF16 to UTF8 conversion
-                auto toByteOffset = [&](const lsp::Position& pos) -> Data::Host::FileByte {
-                    Data::Host::FileByte bytePos = file->content.lineStartByte(pos.line);
-                    if (activeEncoding == lsp::PositionEncodingKind::UTF8) {
-                        return bytePos + pos.character;
-                    }
-
-                    Data::Host::FileByte total = file->content.byteLength();
-                    Data::Host::FileByte u16 = 0;
-                    while (bytePos < total && u16 < pos.character) {
-                        std::string_view chunk = file->content.getChunk(bytePos);
-                        if (chunk.empty()) break;
-
-                        unsigned char c = static_cast<unsigned char>(chunk[0]);
-                        if (c == '\n' || c == '\r') break;
-
-                        Data::Host::FileByte charBytes =
-                            (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0) ? 2 : ((c & 0xF0) == 0xE0) ? 3 : 4;
-                        Data::Host::FileByte u16Units = (charBytes == 4) ? 2 : 1;
-                        if (u16 + u16Units > pos.character) break;
-
-                        u16 += u16Units;
-                        bytePos += charBytes;
-                    }
-                    return bytePos;
-                };
-
-                // Feed changes into 'edits'
                 for (auto& change : params.contentChanges) {
                     std::visit(
                         [&](auto& changeEvent) {
                             using T = std::decay_t<decltype(changeEvent)>;
                             if constexpr (std::is_same_v<T, lsp::TextDocumentContentChangePartial>) {
-                                edits.push_back(Data::Host::ByteEdit{
-                                    toByteOffset(changeEvent.range.start),
-                                    toByteOffset(changeEvent.range.end),
-                                    std::move(changeEvent.text)
+                                edits.push_back(Data::Host::TextEdit{
+                                    { changeEvent.range.start.line, changeEvent.range.start.character },
+                                    { changeEvent.range.end.line,   changeEvent.range.end.character },
+                                    std::move(changeEvent.text),
+                                    isUTF8
                                 });
                             } else {
                                 edits.clear();

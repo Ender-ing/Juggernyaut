@@ -71,8 +71,33 @@ namespace Data {
             file->deltasBaseVersion = file->version;
             file->isValid = true;
         }
+        FileByte VFS::toByteOffset(File* file, TextPoint pos, bool isUTF8) {
+            FileByte bytePos = file->content.lineStartByte(pos.line);
+            FileByte total = file->content.byteLength();
+            if (isUTF8) {
+                FileByte lineLimit = (pos.line + 1 < file->content.lineCount())
+                    ? file->content.lineStartByte(pos.line + 1)
+                    : total;
+                return std::min(bytePos + pos.column, lineLimit);
+            }
+            FileByte u16 = 0;
+            while (bytePos < total && u16 < pos.column) {
+                std::string_view chunk = file->content.getChunk(bytePos);
+                if (chunk.empty()) break;
+
+                unsigned char c = static_cast<unsigned char>(chunk[0]);
+                if (c == '\n' || c == '\r') break;
+                FileByte charBytes =
+                    (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0) ? 2 : ((c & 0xF0) == 0xE0) ? 3 : 4;
+                FileByte u16Units = (charBytes == 4) ? 2 : 1;
+                if (u16 + u16Units > pos.column) break;
+                u16 += u16Units;
+                bytePos += charBytes;
+            }
+            return bytePos;
+        };
         constexpr size_t MAX_PENDING_DELTAS = 128;
-        void VFS::editFileContent(const std::string& path, std::vector<ByteEdit> &edits) {
+        void VFS::editFileContent(const std::string& path, std::vector<TextEdit> &edits) {
             if (edits.empty()) {
                 return;
             }
@@ -89,16 +114,12 @@ namespace Data {
             // Bump up the version
             file->version++;
 
-            // If no CST exists yet, or the CST already consumed all deltas up to
-            // file->version, clear old deltas before recording the new batch.
-            /*if (file->cst == nullptr || file->cstVersion == file->version) {
-                file->pendingDeltas.clear();
-            }*/
-
-            // Update content
-            for (const ByteEdit& edit : edits) {
-                file->pendingDeltas.push_back( // Keep track of changes for CST regeneration!
-                    file->content.applyEdit(edit.startByte, edit.oldEndByte, edit.text) // Apply edit
+            // Resolve each edit against the LIVE buffer state right before applying it
+            for (const TextEdit& edit : edits) {
+                const FileByte startByte  = toByteOffset(file, edit.start, edit.isUTF8);
+                const FileByte oldEndByte = toByteOffset(file, edit.end, edit.isUTF8);
+                file->pendingDeltas.push_back(
+                    file->content.applyEdit(startByte, oldEndByte, edit.text)
                 );
             }
             file->content.compact();
@@ -145,7 +166,7 @@ namespace Data {
             this->setFileContent(path, newContent);
             newContent.clear();
         }
-        void VFS::editFile(const std::string& path, std::vector<ByteEdit> &edits) {
+        void VFS::editFile(const std::string& path, std::vector<TextEdit> &edits) {
            std::lock_guard<std::mutex> lock(this->pendingMtx);
             if (this->safetyCount.load(std::memory_order_acquire) > 0) {
                 if (this->pendingRequests.contains(path)) {
