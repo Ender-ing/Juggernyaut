@@ -13,7 +13,9 @@
 
 namespace Driver {
     namespace Environment {
-        void emitDiagnostic(const Data::Diagnostics::Event &emit, const File *file, const toml::source_region& src, Data::Diagnostics::Severity severity, const std::string &message, int code) {
+        void emitDiagnostic(const Data::Diagnostics::Event &emit, const File *file,
+            const toml::source_region& src, Data::Diagnostics::Severity severity,
+            const std::string &message, int code, bool isUnnecessary = false) {
             Diagnostic diag;
             // Origin
             diag.file = file;
@@ -29,7 +31,22 @@ namespace Driver {
             diag.range.end.line = static_cast<uint32_t>((int) src.end.line - 1);
             diag.range.end.character = static_cast<uint32_t>((int) src.end.column - 1);
 
+            diag.isUnnecessary = isUnnecessary;
+
             emit(std::move(diag));
+        }
+        void emitTableDiagnostic(const Data::Diagnostics::Event& emit, const File* file,
+            const toml::table& tbl, Data::Diagnostics::Severity severity, const std::string& message,
+            int code, bool isUnnecessary = false) {
+            emitDiagnostic(emit, file, tbl.source(), severity, message, code, isUnnecessary);
+
+            for (const auto& [k, v] : tbl) {
+                if (const auto* sub = v.as_table(); sub && !sub->is_inline()) {
+                    emitTableDiagnostic(emit, file, *sub, severity, message, code, isUnnecessary);
+                } else {
+                    emitDiagnostic(emit, file, { k.source().begin, v.source().end }, severity, message, code, isUnnecessary);
+                }
+            }
         }
 
         // Data validation
@@ -344,8 +361,13 @@ namespace Driver {
                     } else {
                         emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700005("expected 'build' to be a section table."), 700005);
                     }
-                } else if (sectionName == "dependencies" && !nextBuild.flags.disableExternalModules) {
+                } else if (sectionName == "dependencies") {
                     if (const auto* sub_tbl = val.as_table()) {
+                        if (nextBuild.flags.disableExternalModules) {
+                            emitTableDiagnostic(emit, file, *sub_tbl, Data::Diagnostics::Severity::Hint, CODE_700019, 700019, true);
+                            continue;
+                        }
+
                         processDependenciesSection(emit, file, *sub_tbl, nextLocalDeps, nextOnlineDeps);
                     } else {
                         emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700005("expected 'dependencies' to be a section table."), 700005);
