@@ -10,12 +10,17 @@
 
 #include "AST.hpp"
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4251) // Suppress DLL interface warning for STL types
+#endif
+
 namespace Data::Parser {
     using ASTNodeId = uint32_t;
 
     constexpr ASTNodeId INVALID_AST_NODE_ID = ~ASTNodeId{0};
 
-    enum class JUG_DATA_API ASTVisitAction : uint8_t {
+    enum class ASTVisitAction : uint8_t {
         Continue     = 0, // Visit children (if any), then invoke `onLeave`
         SkipChildren = 1, // Skip subtree (`onLeave` is NOT invoked for this node)
         Stop         = 2  // Abort the entire walk immediately
@@ -178,3 +183,7 @@ namespace Data::Parser {
             }
     };
 }
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
