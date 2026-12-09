@@ -6,6 +6,7 @@
 #pragma once
 
 #include "common/headers.hpp"
+#include "common/Stack.hpp"
 #include "../dynamic.hpp" // JUG_PARSER_API
 
 // Tree-sitter
@@ -117,11 +118,11 @@ namespace Parser::Visitors {
             };
 
             // Unused-node debug tracking buffers (empty & untouched during normal parses)
-            std::vector<UnusedFrame> unusedStack;
-            std::vector<PendingUnused> unusedPendingNodes;
+            Common::Stack<UnusedFrame> unusedStack;
+            Common::Stack<PendingUnused> unusedPendingNodes;
 
             // Active traversal state
-            std::vector<TraversalTag> traversalStack; // Parallel to active cursor depth (1 entry per entered CST node)
+            Common::Stack<TraversalTag> traversalStack; // Parallel to active cursor depth (1 entry per entered CST node)
             uint32_t extraDepth = 0;                  // Non-zero while descending inside an error-bearing `extra` subtree
             uint32_t emittedSyntaxDiagnostics = 0;    // Count of syntax `Diagnostic`s emitted so far in current `visit`
             uint32_t emittedUnusedCSTNodeDiagnostics = 0;    // Count of unused-CST-node `Diagnostic`-s emitted so far in current `visit`
