@@ -6,6 +6,7 @@
 #pragma once
 
 #include "common/headers.hpp"
+#include "common/Stack.hpp"
 #include "../dynamic.hpp" // JUG_DATA_API
 
 #include "AST.hpp"
@@ -51,7 +52,7 @@ namespace Data::Parser {
                 uint32_t endIdx = 0;
             };
             static constexpr size_t MAX_RETAINED_STACK_CAPACITY = 512u;
-            std::vector<Frame> stack;
+            Common::Stack<Frame> stack;
 
             ASTVisitorConfigs configs{};
 
@@ -74,9 +75,9 @@ namespace Data::Parser {
             [[nodiscard]] ASTNodeId findAncestor(const AST &ast, Pred &&pred) const {
                 const ASTNode * const nodes = ast.nodes.data();
                 const size_t total = ast.nodes.size();
-                for (auto it = this->stack.rbegin(); it != this->stack.rend(); ++it) {
-                    if (it->parentId < total && pred(it->parentId, nodes[it->parentId])) {
-                        return it->parentId;
+                for (const Frame &frame : this->stack.topToBottom()) {
+                    if (frame.parentId < total && pred(frame.parentId, nodes[frame.parentId])) {
+                        return frame.parentId;
                     }
                 }
                 return INVALID_AST_NODE_ID;
@@ -116,10 +117,8 @@ namespace Data::Parser {
                     return;
                 }
 
-                if (this->stack.capacity() < 64u) {
-                    this->stack.reserve(64u);
-                }
-                this->stack.push_back(Frame{
+                this->stack.reserve(64u);
+                this->stack.push(Frame{
                     .parentId = rootId,
                     .nextIdx  = root.firstChild,
                     .endIdx   = root.firstChild + root.childCount,
@@ -127,12 +126,12 @@ namespace Data::Parser {
 
                 size_t visited = 1u;
                 while (!this->stack.empty()) {
-                    Frame &top = this->stack.back();
+                    Frame &top = this->stack.top();
 
                     // Pop the current stack
                     if (top.nextIdx >= top.endIdx) {
                         const ASTNodeId finishedId = top.parentId;
-                        this->stack.pop_back();
+                        this->stack.pop();
                         if constexpr (ASTLeavingConsumer<C>) {
                             consumer.onLeave(finishedId, nodes[finishedId]);
                         }
@@ -154,7 +153,7 @@ namespace Data::Parser {
                         const uint32_t count = child.childCount;
                         const uint32_t first = child.firstChild;
                         if (count > 0u && (static_cast<size_t>(first) + count) <= totalNodes) {
-                            this->stack.push_back(Frame{
+                            this->stack.push(Frame{
                                 .parentId = childId,
                                 .nextIdx  = first,
                                 .endIdx   = first + count,

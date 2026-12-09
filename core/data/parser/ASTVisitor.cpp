@@ -7,10 +7,7 @@
 
 namespace Data::Parser {
     void ASTVisitor::resetStack(bool trimExcess) noexcept {
-        this->stack.clear();
-        if (trimExcess && this->stack.capacity() > MAX_RETAINED_STACK_CAPACITY) {
-            std::vector<Frame>{}.swap(this->stack);
-        }
+        this->stack.reset(trimExcess, MAX_RETAINED_STACK_CAPACITY);
     }
 
     ASTVisitor::ASTVisitor(ASTVisitorConfigs visitorConfigs) noexcept
@@ -27,7 +24,8 @@ namespace Data::Parser {
         return static_cast<uint32_t>(this->stack.size());
     }
     ASTNodeId ASTVisitor::parentId() const noexcept {
-        return this->stack.empty() ? INVALID_AST_NODE_ID : this->stack.back().parentId;
+        const Frame *top = this->stack.tryTop();
+        return (top != nullptr) ? top->parentId : INVALID_AST_NODE_ID;
     }
     const ASTNode* ASTVisitor::parentNode(const AST &ast) const noexcept {
         const ASTNodeId pid = this->parentId();
