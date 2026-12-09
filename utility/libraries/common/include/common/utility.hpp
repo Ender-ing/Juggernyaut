@@ -36,5 +36,23 @@ namespace Common {
         }
 
         extern JUG_COMMON_API bool isNumber(const std::string &text) ;
+
+        // Clears `vec` for warm reuse, releasing heap storage only when `trimExcess` is true and capacity exceeds `maxRetainedCap`.
+        template <typename T>
+        constexpr void resetBuffer(std::vector<T> &vec, bool trimExcess, size_t maxRetainedCap) noexcept {
+            vec.clear();
+            if (trimExcess && vec.capacity() > maxRetainedCap) {
+                std::vector<T>{}.swap(vec);
+            }
+        }
+
+        // Clears `map` for warm reuse, releasing bucket storage only when `trimExcess` is true and bucket count exceeds `maxRetainedBuckets`.
+        template <typename Map>
+        void resetHashTable(Map &map, bool trimExcess, size_t maxRetainedBuckets) noexcept {
+            map.clear();
+            if (trimExcess && map.bucket_count() > maxRetainedBuckets) {
+                Map{}.swap(map);
+            }
+        }
     }
 }
