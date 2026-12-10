@@ -6,6 +6,7 @@
 #pragma once
 
 #include "common/headers.hpp"
+#include "common/Stack.hpp"
 #include "../dynamic.hpp" // JUG_PARSER_API
 
 // Tree-sitter
@@ -110,11 +111,11 @@ namespace Parser::Lowering {
             // Pending children use Structure-of-Arrays (`astPendingChildren` + `astPendingFields`) so
             // `finalizeFrame` only touches compact 2B `ts::FieldId`s when `resolveChildRoles` is set and
             // commits finalized `ASTNode` slices into `AST::nodes` in a single contiguous bulk copy.
-            std::vector<ActiveCSTEntry> cstStack;
-            std::vector<ASTFrame> astStack;
-            std::vector<ASTNode> astPendingChildren;
-            std::vector<ts::FieldId> astPendingFields;
-            std::vector<ForwardedFieldFrame> forwardedFieldStack;
+            Common::Stack<ActiveCSTEntry> cstStack;
+            Common::Stack<ASTFrame> astStack;
+            Common::Stack<ASTNode> astPendingChildren;
+            Common::Stack<ts::FieldId> astPendingFields;
+            Common::Stack<ForwardedFieldFrame> forwardedFieldStack;
             // Transient per-file lexeme deduplication map (borrows immutable `File::content` slices during parse;
             // cleared on `takeAST` so persisted `AST`s retain zero hash-table overhead).
             std::unordered_map<std::string_view, Data::Parser::LexemeId> lexemeScratchIndex;

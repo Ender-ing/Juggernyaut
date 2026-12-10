@@ -71,7 +71,7 @@ namespace Session {
         return Parser::Parser(std::move(parserConfigs), std::move(parserHooks), this->env, this->cstCache.get());
     }
     void Session::resolveUnitImports(const File *sourceFile, CompilationUnitState &unitState,
-        const std::vector<Parser::ImportRequest> &imports, std::vector<SourceId> &worklist) {
+        const std::vector<Parser::ImportRequest> &imports, Common::Stack<SourceId> &worklist) {
         if (sourceFile == nullptr) {
             return;
         }
@@ -154,7 +154,7 @@ namespace Session {
                 depUnit.dependents.push_back(sourceFile->id);
             }
 
-            worklist.push_back(depFile->id);
+            worklist.push(depFile->id);
 
             // Trigger relevant events
             if (this->hooks.onContextQueued != nullptr) {
@@ -169,9 +169,9 @@ namespace Session {
 
         Parser::Parser parser = this->createConfiguredParser();
 
-        std::vector<SourceId> worklist = this->entryPoints; // Copy entry points!
+        Common::Stack<SourceId> worklist(this->entryPoints); // Copy entry points!
         if (this->hooks.onContextQueued != nullptr) {
-            for (SourceId entryId : worklist) {
+            for (SourceId entryId : worklist.asSpan()) {
                 if (const File *entryFile = this->vfs->readFile(entryId)) {
                     this->hooks.onContextQueued(entryFile);
                 }
@@ -179,8 +179,7 @@ namespace Session {
         }
 
         while (!worklist.empty()) {
-            const SourceId currentId = worklist.back();
-            worklist.pop_back();
+            const SourceId currentId = worklist.popValue();
 
             // Get the current file
             const File *file = this->vfs->readFile(currentId);
@@ -209,7 +208,7 @@ namespace Session {
 
                 // Add dependencies to the work list!
                 for (SourceId depId : unit.dependencies) {
-                    worklist.push_back(depId);
+                    worklist.push(depId);
 
                     if (this->hooks.onContextQueued != nullptr) {
                         if (const CompilationUnitState *depUnit = findUnit(this->units, depId);
