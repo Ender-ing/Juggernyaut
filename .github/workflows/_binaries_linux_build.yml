@@ -121,7 +121,7 @@ jobs:
       working-directory: .build
 
     - name: Build
-      run: cmake --build . --config ${{inputs.build_mode}} --parallel 2 --verbose
+      run: cmake --build . --config ${{inputs.build_mode}} --parallel --verbose
       working-directory: .build
 
     - name: Run Tests (optional)
@@ -131,7 +131,7 @@ jobs:
 
     - name: Install (optional)
       if: inputs.bundle_binaries
-      run: cmake --install . --config ${{inputs.build_mode}} --parallel 2 --verbose
+      run: cmake --install . --config ${{inputs.build_mode}} --parallel --verbose
       working-directory: .build
 
     - name: Package Native Installer (optional)
