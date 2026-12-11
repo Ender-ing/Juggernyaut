@@ -48,9 +48,20 @@ jobs:
         cmake-version: '4.2.x'
 
     - name: Set up Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v6
       with:
         node-version: 'lts/*'
+
+    - name: Cache dependencies & Node modules
+      uses: actions/cache@v4
+      with:
+        path: |
+          .deps
+          utility/diag_codes/node_modules
+          extensions/tree-sitter-jug/node_modules
+        key: deps-${{ runner.os }}-${{ inputs.build_platform_name }}-${{ hashFiles('**/*dependencies.cmake', '**/package-lock.json') }}
+        restore-keys: |
+          deps-${{ runner.os }}-${{ inputs.build_platform_name }}-
 
     - name: Get MSVC tools arch
       run: |
@@ -80,7 +91,10 @@ jobs:
 
     - name: Install NSIS
       if: inputs.bundle_binaries
-      run: choco install nsis -y
+      run: |
+        if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+          choco install nsis -y
+        }
 
     - name: Install Qt Installer Framework (IFW)
       if: inputs.bundle_binaries && (inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64')
@@ -92,28 +106,22 @@ jobs:
         tools: 'tools_ifw'
         set-env: false
 
-    - name: Make the ".build" directory
-      run: mkdir ${{github.workspace}}/.build
-
     - name: Configure CMake
-      if: inputs.build_platform_name != 'x86_32'
       run: |
-        cmake .. -A ${{env.CMAKE_ARCH}} -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} `
-          -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/windows-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake" `
-          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
-      working-directory: .build
+        $toolchain = if ("${{inputs.build_platform_name}}" -eq "x86_32") {
+          ".cmake/target-configs/windows-x86_32-on-x86_64.cmake"
+        } else {
+          ".cmake/target-configs/windows-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake"
+        }
 
-    - name: Configure CMake (32-bit)
-      if: inputs.build_platform_name == 'x86_32'
-      run: |
-        cmake .. -A ${{env.CMAKE_ARCH}} -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} `
-          -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/windows-x86_32-on-x86_64.cmake" `
-          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
-      working-directory: .build
+        cmake -S . -B .build -A ${{env.CMAKE_ARCH}} `
+          -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} `
+          -DCMAKE_TOOLCHAIN_FILE="$toolchain" `
+          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" `
+          -DJUG_BUILD_TESTS=${{inputs.run_tests}}
 
     - name: Build
-      run: cmake --build . --config ${{inputs.build_mode}} --parallel --verbose
-      working-directory: .build
+      run: cmake --build .build --config ${{inputs.build_mode}} --parallel --verbose
 
     - name: Run Tests (optional)
       if: inputs.run_tests
