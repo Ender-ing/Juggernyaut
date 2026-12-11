@@ -281,7 +281,7 @@ namespace Parser::Lowering {
     }
     void ASTBuilder::onValidLeave(ts::Node node) {
         ActiveCSTEntry active{};
-        if (this->table == nullptr || !this->cstStack.tryPop(active)) {
+        if (this->table == nullptr || !this->cstStack.tryPop(active) || active.rule == nullptr) {
             return;
         }
 
