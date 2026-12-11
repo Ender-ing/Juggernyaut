@@ -40,7 +40,10 @@ namespace Data::Parser {
         // Statements
         ImportStmt,
         ImportLibrary,
-        SillyStmt
+        SillyStmt,
+
+        // MUST BE THE LAST ITEM!
+        _COUNT
     };
 
     // Semantic role this node occupies inside its parent ASTNode
@@ -50,7 +53,10 @@ namespace Data::Parser {
         // Module & symbol relations
         Source, // Import target (`import_path` string literal or `import_library`)
         Symbol, // Discrete imported/exported symbol identifier (`import { a, b }`)
-        Alias   // Encapsulated module handle (`import ... as handle`)
+        Alias,  // Encapsulated module handle (`import ... as handle`)
+
+        // MUST BE THE LAST ITEM!
+        _COUNT
     };
 
     // Sub-kinds
