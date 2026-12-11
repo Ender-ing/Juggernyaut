@@ -15,6 +15,11 @@ add_internal_target_cxx_flags(JuggernyautCommonLibrary FALSE)
 # Linking
 set(JUG_COMMON_INCLUDE_DIR "${JUG_UTILITY_LIBRARIES_DIR}/common/include" CACHE STRING "Common include path" FORCE)
 target_include_directories(JuggernyautCommonLibrary PUBLIC ${JUG_COMMON_INCLUDE_DIR})
+# Precompiled headers (inherited automatically by any target linking JuggernyautCommonLibrary)
+target_precompile_headers(JuggernyautCommonLibrary PUBLIC
+    $<$<COMPILE_LANGUAGE:CXX>:$<BUILD_INTERFACE:${JUG_COMMON_INCLUDE_DIR}/common/headers.hpp>>
+    $<$<COMPILE_LANGUAGE:CXX>:$<BUILD_INTERFACE:${JUG_COMMON_INCLUDE_DIR}/common/systemHeaders.hpp>>
+)
 
 # Create a library from /cat-console
 add_library(JuggernyautCatConsoleLibrary SHARED)
