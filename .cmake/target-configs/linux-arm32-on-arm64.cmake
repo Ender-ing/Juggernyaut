@@ -1,7 +1,7 @@
 message(STATUS "[TOOLCHAIN] Applying configs: ${CMAKE_CURRENT_LIST_FILE}")
 
 # Internal configs
-#set(CMAKE_GENERATOR_PLATFORM ? CACHE STRING "" FORCE)
+#set(CMAKE_GENERATOR_PLATFORM ?)
 set(CMAKE_UNIX_GENERATOR_PLATFORM ARM CACHE STRING "" FORCE)
 set(JUG_BUILD_PLATFORM_NAME arm32 CACHE STRING "" FORCE)
 set(JUG_MATCH_INSTALL_ARCH ON CACHE STRING "" FORCE)
@@ -15,6 +15,9 @@ set(CMAKE_FIND_ROOT_PATH "/usr/arm-linux-gnueabihf")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+set(ENV{PKG_CONFIG_PATH} "")
+set(ENV{PKG_CONFIG_LIBDIR} "/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig")
 
 # CTest Configs
 set(CMAKE_TEST_ENVIRONMENT
@@ -32,10 +35,11 @@ set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-arm-static"
 )
 
 # C/C++ flags & linker flags
-set(CMAKE_C_FLAGS "-mfloat-abi=hard" CACHE STRING "" FORCE)
-set(CMAKE_CXX_FLAGS "-mfloat-abi=hard" CACHE STRING "" FORCE)
-set(CMAKE_EXE_LINKER_FLAGS "-mfloat-abi=hard" CACHE STRING "" FORCE)
-set(CMAKE_SHARED_LINKER_FLAGS "-mfloat-abi=hard" CACHE STRING "" FORCE)
+set(CMAKE_C_FLAGS_INIT "-mfloat-abi=hard")
+set(CMAKE_CXX_FLAGS_INIT "-mfloat-abi=hard")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-mfloat-abi=hard")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-mfloat-abi=hard")
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "-mfloat-abi=hard")
 
 # OpenSSL configs (for libgit2)
 set(USE_HTTPS OpenSSL CACHE STRING "" FORCE)
