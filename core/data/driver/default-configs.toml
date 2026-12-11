@@ -8,7 +8,8 @@ deprecated=false
 # The build instructions (only respected within this project!)
 [build]
 flags.ignore-warnings=false
-flags.treat-warnings-as-errors=false # treats warnings as errors
+flags.treat-warnings-as-errors=false
+flags.disable-external-modules=false
 input=["path/to/file_1.jug", "path/to/file_2.jug"]
 export="lib.jug" # If you want to make a library, you need to specify one entry point for it! This is what the export variable does!
 

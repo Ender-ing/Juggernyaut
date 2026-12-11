@@ -88,67 +88,6 @@ else()
     endif()
 endif()
 
-# Check for Java
-if(DEFINED NEED_JAVA)
-    find_package(Java REQUIRED)
-    # Execute java -version and capture the output
-    if(JAVA_FOUND)
-        execute_process(
-            COMMAND ${Java_JAVA_EXECUTABLE} -version
-            OUTPUT_VARIABLE JAVA_VERSION_COMMAND_STDOUT
-            ERROR_VARIABLE JAVA_VERSION_COMMAND_STDERR
-        )
-        # Use the value of either standard output or standard error
-        if(JAVA_VERSION_COMMAND_STDOUT)
-            set(JAVA_VERSION_COMMAND_OUTPUT ${JAVA_VERSION_COMMAND_STDOUT})
-        else()
-            set(JAVA_VERSION_COMMAND_OUTPUT ${JAVA_VERSION_COMMAND_STDERR})
-        endif()
-        # Parse the version string from the find_package output
-        string(REGEX MATCH "version \\\"([0-9\\._]+)\\\"" JAVA_VERSION_MATCH "${JAVA_VERSION_COMMAND_OUTPUT}")
-        if(JAVA_VERSION_MATCH)
-            set(JAVA_VERSION ${CMAKE_MATCH_1})
-            # Parse major, minor, patch (example - adapt as needed)
-            string(REGEX MATCH "([0-9]+)(\\.([0-9]+))*" JAVA_VERSION_PARTS "${JAVA_VERSION}")
-            if(JAVA_VERSION_PARTS)
-                set(JAVA_MAJOR_VERSION ${CMAKE_MATCH_1})
-            endif()
-        else()
-            message(FATAL_ERROR "[DEPENDENCIES] Could not determine Java version from find_package output: ${JAVA_VERSION_COMMAND_OUTPUT}")
-        endif()
-    endif()
-    # Check if Java version is 11 or higher
-    if(JAVA_MAJOR_VERSION VERSION_GREATER_EQUAL 11) # ANTLR4 jar requires Java 11 or higher 
-        message(STATUS "[DEPENDENCIES] Java 11 or higher found: ${JAVA_MAJOR_VERSION}")
-    elseif(JAVA_FOUND) # Java was found, but not the right version
-        message(FATAL_ERROR "[DEPENDENCIES] Java ${JAVA_MAJOR_VERSION} found, but Java 11+ is required!")
-    else()
-        message(FATAL_ERROR "[DEPENDENCIES] Java not found! Please install Java 11 or newer on your system.")
-    endif()
-endif()
-
-# ANTLR4 jar
-if(DEFINED ANTLR4_TAG)
-    set(JUG_DEPENDENCIES_ANTLR4_JAR_PATH ${JUG_DEPENDENCIES_DIR}/antlr4-jar/antlr.jar)
-    if(NOT EXISTS ${JUG_DEPENDENCIES_ANTLR4_JAR_PATH})
-        message(STATUS "[DEPENDENCIES] Downloading ANTLR4 jar (v${ANTLR4_TAG})...")
-        file(DOWNLOAD
-            "https://www.antlr.org/download/antlr-${ANTLR4_TAG}-complete.jar"
-            ${JUG_DEPENDENCIES_ANTLR4_JAR_PATH}
-            EXPECTED_HASH "SHA256=${ANTLR4_HASH}"
-            TLS_VERIFY TRUE
-            TIMEOUT 30
-            STATUS download_status_1
-        )
-        if(NOT download_status_1 EQUAL 0)
-            message(FATAL_ERROR "[DEPENDENCIES] Failed to download ANTLR4 jar: ${download_errors}")
-        endif()
-    else()
-        message(STATUS "[DEPENDENCIES] ANTLR4 jar is present!")
-    endif()
-endif()
-set(ANTLR_EXECUTABLE ${JUG_DEPENDENCIES_ANTLR4_JAR_PATH})
-
 # mimalloc
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     if(NOT DEFINED JUG_DEP_MIMALLOC_LIB_PATH)
@@ -169,18 +108,15 @@ if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
                 EXCLUDE_FROM_ALL
             )
         endif()
-        set(MI_BUILD_STATIC OFF CACHE BOOL "Build static library" FORCE)
-        set(MI_BUILD_SHARED ON CACHE BOOL "Build shared library" FORCE)
-        set(MI_BUILD_OBJECT OFF CACHE BOOL "Build object library" FORCE)
-        set(MI_BUILD_TESTS OFF CACHE BOOL "Skip mimalloc tests" FORCE)
-        set(MI_OVERRIDE ON CACHE BOOL "Override standard allocations" FORCE)
-        set(MI_NO_OPT_ARCH ON CACHE BOOL "No architecture optimisation" FORCE)
-        set(MI_EXTRA_CPPDEFS "MI_DEFAULT_ARENA_RESERVE=65536;MI_DEFAULT_ARENA_EAGER_COMMIT=0" CACHE STRING "" FORCE)
+        set(MI_BUILD_STATIC OFF CACHE BOOL "Build static library")
+        set(MI_BUILD_SHARED ON CACHE BOOL "Build shared library")
+        set(MI_BUILD_OBJECT OFF CACHE BOOL "Build object library")
+        set(MI_BUILD_TESTS OFF CACHE BOOL "Skip mimalloc tests")
+        set(MI_OVERRIDE ON CACHE BOOL "Override standard allocations")
+        set(MI_NO_OPT_ARCH ON CACHE BOOL "No architecture optimisation")
+        set(MI_EXTRA_CPPDEFS "MI_DEFAULT_ARENA_RESERVE=65536;MI_DEFAULT_ARENA_EAGER_COMMIT=0" CACHE STRING "")
         FetchContent_MakeAvailable(mimalloc)
         ignore_external_directory_warnings("${mimalloc_BINARY_DIR}")
-        set_target_properties(mimalloc PROPERTIES
-            CMAKE_SYSTEM_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}"
-        )
     endif()
     #link_libraries(mimalloc) # BAD!
 endif()
@@ -196,7 +132,7 @@ if(DEFINED NEED_FMT_LIB)
     if(fmt)
         message(STATUS "[DEPENDENCIES] {fmt} library is present!")
     else()
-        set(FMT_INSTALL OFF CACHE BOOL "Disable fmt installation" FORCE)
+        set(FMT_INSTALL OFF CACHE BOOL "Disable fmt installation")
         # Download {fmt}
         message(STATUS "[DEPENDENCIES] Fetching {fmt}...")
         set(JUG_DEP_FMT_LIB_PATH ${JUG_DEPENDENCIES_DIR}/fmt)
@@ -244,3 +180,17 @@ if(WIN32)
     FetchContent_MakeAvailable(MSIXGen)
 endif()
 
+# Node.js
+find_program(NODE_EXECUTABLE NAMES node)
+if(NODE_EXECUTABLE)
+    message(STATUS "[DEPENDENCIES] Node.js found: ${NODE_EXECUTABLE}")
+else()
+    message(FATAL_ERROR "[DEPENDENCIES] Node.js not found. Please install Node.js and add it to your PATH.")
+endif()
+# npm
+find_program(NPM_EXECUTABLE NAMES npm.cmd npm)
+if(NPM_EXECUTABLE)
+    message(STATUS "[DEPENDENCIES] npm found: ${NPM_EXECUTABLE}")
+else()
+    message(FATAL_ERROR "[DEPENDENCIES] npm not found. Please install npm and add it to your PATH.")
+endif()

@@ -13,7 +13,9 @@
 
 namespace Driver {
     namespace Environment {
-        void emitDiagnostic(const Data::Diagnostics::Event &emit, const File *file, const toml::source_region& src, Data::Diagnostics::Severity severity, const std::string &message, int code) {
+        void emitDiagnostic(const Data::Diagnostics::Event &emit, const File *file,
+            const toml::source_region& src, Data::Diagnostics::Severity severity,
+            const std::string &message, int code, bool isUnnecessary = false) {
             Diagnostic diag;
             // Origin
             diag.file = file;
@@ -29,7 +31,22 @@ namespace Driver {
             diag.range.end.line = static_cast<uint32_t>((int) src.end.line - 1);
             diag.range.end.character = static_cast<uint32_t>((int) src.end.column - 1);
 
+            diag.isUnnecessary = isUnnecessary;
+
             emit(std::move(diag));
+        }
+        void emitTableDiagnostic(const Data::Diagnostics::Event& emit, const File* file,
+            const toml::table& tbl, Data::Diagnostics::Severity severity, const std::string& message,
+            int code, bool isUnnecessary = false) {
+            emitDiagnostic(emit, file, tbl.source(), severity, message, code, isUnnecessary);
+
+            for (const auto& [k, v] : tbl) {
+                if (const auto* sub = v.as_table(); sub && !sub->is_inline()) {
+                    emitTableDiagnostic(emit, file, *sub, severity, message, code, isUnnecessary);
+                } else {
+                    emitDiagnostic(emit, file, { k.source().begin, v.source().end }, severity, message, code, isUnnecessary);
+                }
+            }
         }
 
         // Data validation
@@ -98,7 +115,7 @@ namespace Driver {
                     }
                 } else {
                     // UNKNOWN VARIABLE IN [package]
-                    emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[package]"), 700006);
+                    emitDiagnostic(emit, file, key.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[package]"), 700006);
                 }
             }
         }
@@ -149,13 +166,14 @@ namespace Driver {
                     if (const auto* flagsTbl = val.as_table()) {
                         static const std::unordered_map<std::string_view, bool BuildFlags::*> flagsMapping = {
                             { "ignore-warnings", &BuildFlags::ignoreWarnings },
-                            { "treat-warnings-as-errors", &BuildFlags::treatWarningsAsErrors }
+                            { "treat-warnings-as-errors", &BuildFlags::treatWarningsAsErrors },
+                            { "disable-external-modules", &BuildFlags::disableExternalModules}
                         };
                         for (const auto& [fKey, fVal] : *flagsTbl) {
                             std::string_view fk = fKey.str();
                             auto it = flagsMapping.find(fk);
                             if (it == flagsMapping.end()) {
-                                emitDiagnostic(emit, file, fVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[build.flags]"), 700006);
+                                emitDiagnostic(emit, file, fKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[build.flags]"), 700006);
                                 continue;
                             }
                             if (auto b = fVal.value<bool>()) {
@@ -169,7 +187,7 @@ namespace Driver {
                     }
                 } else {
                     // UNKNOWN VARIABLE IN [build]
-                    emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[build]"), 700006);
+                    emitDiagnostic(emit, file, key.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(k), "[build]"), 700006);
                 }
             }
         }
@@ -187,7 +205,7 @@ namespace Driver {
                     if (!isValidDepName(dep.name)) {
                         isValid = false;
 
-                        emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
+                        emitDiagnostic(emit, file, pkgKey.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
                     }
                     if (!isValidDepVersion(dep.version)) {
                         isValid = false;
@@ -210,7 +228,7 @@ namespace Driver {
                     if (!isValidDepName(name)) {
                         isValid = false;
 
-                        emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
+                        emitDiagnostic(emit, file, pkgKey.source(), Data::Diagnostics::Severity::Error, CODE_700010, 700010);
                     }
 
                     for (const auto& [propKey, propVal] : *depTable) {
@@ -245,7 +263,7 @@ namespace Driver {
                                 emitDiagnostic(emit, file, propVal.source(), Data::Diagnostics::Severity::Error, CODE_700016, 700016);
                             }
                         } else {
-                            emitDiagnostic(emit, file, propVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(prop), name), 700006);
+                            emitDiagnostic(emit, file, propKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(prop), name), 700006);
                         }
                     }
 
@@ -290,7 +308,7 @@ namespace Driver {
                 std::string_view fk = fKey.str();
                 auto it = debugMapping.find(fk);
                 if (it == debugMapping.end()) {
-                    emitDiagnostic(emit, file, fVal.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[debug]"), 700006);
+                    emitDiagnostic(emit, file, fKey.source(), Data::Diagnostics::Severity::Warning, CODE_700006(std::string(fk), "[debug]"), 700006);
                     continue;
                 }
                 if (auto b = fVal.value<bool>()) {
@@ -345,6 +363,11 @@ namespace Driver {
                     }
                 } else if (sectionName == "dependencies") {
                     if (const auto* sub_tbl = val.as_table()) {
+                        if (nextBuild.flags.disableExternalModules) {
+                            emitTableDiagnostic(emit, file, *sub_tbl, Data::Diagnostics::Severity::Hint, CODE_700019, 700019, true);
+                            continue;
+                        }
+
                         processDependenciesSection(emit, file, *sub_tbl, nextLocalDeps, nextOnlineDeps);
                     } else {
                         emitDiagnostic(emit, file, val.source(), Data::Diagnostics::Severity::Error, CODE_700005("expected 'dependencies' to be a section table."), 700005);

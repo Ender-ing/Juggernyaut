@@ -6,6 +6,7 @@
 #pragma once
 
 #include "common/headers.hpp"
+#include "common/Stack.hpp"
 #include "dynamic.hpp" // JUG_SESSION_API
 
 // Host & Environment
@@ -104,7 +105,7 @@ namespace Session {
 
             // Parser Stage Helpers
             Parser::Parser createConfiguredParser() ;
-            void resolveUnitImports(const File *sourceFile, CompilationUnitState &unitState, const std::vector<Parser::ImportRequest> &imports, std::vector<SourceId> &worklist) ;
+            void resolveUnitImports(const File *sourceFile, CompilationUnitState &unitState, const std::vector<Parser::ImportRequest> &imports, Common::Stack<SourceId> &worklist) ;
             bool runParserStage() ;
 
         public:

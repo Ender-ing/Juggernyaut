@@ -9,67 +9,11 @@
 #include <algorithm>
 #include <charconv>
 
+#include "ASTVisitor.hpp"
+
 namespace Data::Parser {
     namespace Helper {
         constexpr size_t MAX_INITIAL_DUMP_RESERVE = 4u * 1024u * 1024u; // 4 MB initial reserve cap
-
-        // Internal iterative walker (`onEnter` returns `false` to abort early)
-        template <typename EnterFn, typename LeaveFn>
-        void walkAST(const AST &ast, uint32_t rootIndex, EnterFn &&onEnter, LeaveFn &&onLeave) {
-            const size_t totalNodes = ast.nodes.size();
-            if (rootIndex >= totalNodes) {
-                return;
-            }
-
-            static constexpr uint32_t UNENTERED = ~uint32_t{0};
-            struct Frame {
-                uint32_t nodeIdx = 0;
-                uint32_t nextChild = UNENTERED;
-                uint32_t depth = 0;
-            };
-
-            std::vector<Frame> stack;
-            stack.reserve(64u);
-            stack.push_back(Frame{.nodeIdx = rootIndex, .nextChild = UNENTERED, .depth = 0u});
-
-            size_t visitedCount = 0u;
-
-            while (!stack.empty()) {
-                Frame &top = stack.back();
-                const ASTNode &node = ast.nodes[top.nodeIdx];
-
-                if (top.nextChild == UNENTERED) {
-                    if (++visitedCount > totalNodes || !onEnter(node, top.depth)) {
-                        return;
-                    }
-
-                    const bool hasChildren = (node.childCount > 0u) &&
-                        ((static_cast<size_t>(node.firstChild) + node.childCount) <= totalNodes);
-                    if (hasChildren) {
-                        top.nextChild = 1u;
-                        stack.push_back(Frame{
-                            .nodeIdx = node.firstChild,
-                            .nextChild = UNENTERED,
-                            .depth = top.depth + 1u,
-                        });
-                    } else {
-                        onLeave(node);
-                        stack.pop_back();
-                    }
-                } else if (top.nextChild < node.childCount) {
-                    const uint32_t childIdx = node.firstChild + top.nextChild;
-                    ++top.nextChild;
-                    stack.push_back(Frame{
-                        .nodeIdx = childIdx,
-                        .nextChild = UNENTERED,
-                        .depth = top.depth + 1u,
-                    });
-                } else {
-                    onLeave(node);
-                    stack.pop_back();
-                }
-            }
-        }
 
         void appendUint32(std::string &out, uint32_t value) {
             char buf[16];
@@ -218,6 +162,14 @@ namespace Data::Parser {
             .end = Diagnostics::Position{.line = endPt.line, .character = endPt.column},
         };
     }
+    [[nodiscard]] Diagnostics::Range AST::rangeOf(const ASTNode &first, const ASTNode &last, const Host::File &sourceFile) const noexcept {
+        const Host::TextPoint startPt = sourceFile.content.pointAtByte(first.span.start);
+        const Host::TextPoint endPt = sourceFile.content.pointAtByte(last.span.end);
+        return Diagnostics::Range{
+            .start = Diagnostics::Position{.line = startPt.line, .character = startPt.column},
+            .end = Diagnostics::Position{.line = endPt.line, .character = endPt.column},
+        };
+    }
 
     // Iterative S-expression debug dump
     [[nodiscard]] std::string AST::toSExpr(ASTDumpOptions options, uint32_t rootIndex) const {
@@ -233,15 +185,21 @@ namespace Data::Parser {
         std::string out;
         out.reserve(reserveCap);
 
-        Helper::walkAST(
-            *this,
-            rootIndex,
-            [&](const ASTNode &node, uint32_t depth) -> bool {
+        ASTVisitor visitor(ASTVisitorConfigs{.skipDirtyNodes = false});
+
+        struct SExprConsumer {
+            const AST &ast;
+            const ASTVisitor &visitor;
+            const ASTDumpOptions &options;
+            std::string &out;
+
+            ASTVisitAction onEnter(ASTNodeId, const ASTNode &node) {
                 if (options.maxBytes > 0u && out.size() >= options.maxBytes) {
                     out.append(" ... <truncated>");
-                    return false;
+                    return ASTVisitAction::Stop;
                 }
 
+                const uint32_t depth = visitor.depth();
                 if (depth > 0u) {
                     if (options.pretty) {
                         out.push_back('\n');
@@ -279,15 +237,18 @@ namespace Data::Parser {
 
                 if (options.includeLexemes && node.lexemeId != INVALID_LEXEME_ID) {
                     out.push_back(' ');
-                    Helper::appendEscapedLexeme(out, this->lexemeText(node.lexemeId));
+                    Helper::appendEscapedLexeme(out, ast.lexemeText(node.lexemeId));
                 }
 
-                return true;
-            },
-            [&](const ASTNode&) {
+                return ASTVisitAction::Continue;
+            }
+
+            void onLeave(ASTNodeId, const ASTNode&) {
                 out.push_back(')');
             }
-        );
+        } consumer{*this, visitor, options, out};
+
+        visitor.visit(*this, consumer, rootIndex);
 
         return out;
     }

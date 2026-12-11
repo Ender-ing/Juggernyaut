@@ -11,20 +11,12 @@ namespace Parser::Visitors {
     namespace Helper {
         constexpr size_t MAX_RETAINED_STACK_CAPACITY = 4096u;
         constexpr size_t MAX_RETAINED_PENDING_CAPACITY = 16384u;
-
-        template <typename T>
-        void resetBuffer(std::vector<T> &vec, bool trimExcess, size_t maxRetainedCap) noexcept {
-            vec.clear();
-            if (trimExcess && vec.capacity() > maxRetainedCap) {
-                std::vector<T>{}.swap(vec);
-            }
-        }
     }
 
     void CSTVisitor::resetState(bool trimExcessCapacity) noexcept {
-        Helper::resetBuffer(this->unusedStack, trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
-        Helper::resetBuffer(this->unusedPendingNodes, trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
-        Helper::resetBuffer(this->traversalStack, trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
+        this->unusedStack.reset(trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
+        this->unusedPendingNodes.reset(trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
+        this->traversalStack.reset(trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
         this->extraDepth = 0u;
         this->emittedSyntaxDiagnostics = 0u;
         this->emittedUnusedCSTNodeDiagnostics = 0u;
@@ -97,43 +89,28 @@ namespace Parser::Visitors {
         this->emitDiagnostic(diag);
     }
     void CSTVisitor::finalizeUnusedFrame(ts::Node node) {
-        if (this->unusedStack.empty()) {
+        UnusedFrame frame{};
+        if (!this->unusedStack.tryPop(frame)) {
             return;
         }
-
-        const UnusedFrame frame = this->unusedStack.back();
-        this->unusedStack.pop_back();
-
         const size_t start = frame.pendingStart;
-        const size_t total = this->unusedPendingNodes.size();
-
-        const auto dropPendingTail = [&]() {
-            if (total > start) {
-                this->unusedPendingNodes.erase(
-                    this->unusedPendingNodes.begin() + static_cast<std::ptrdiff_t>(start),
-                    this->unusedPendingNodes.end()
-                );
-            }
-        };
         const auto unusedCapReached = [this]() noexcept {
             return this->configs.maxUnusedCSTNodeDiagnostics > 0u &&
                    this->emittedUnusedCSTNodeDiagnostics >= this->configs.maxUnusedCSTNodeDiagnostics;
         };
         if (unusedCapReached()) {
-            dropPendingTail();
+            this->unusedPendingNodes.truncate(start);
             return;
         }
 
-        uint32_t siblingSeq = 0u;
-        if (!this->unusedStack.empty()) {
-            siblingSeq = ++this->unusedStack.back().childCounter;
-        }
+        UnusedFrame *parentUnused = this->unusedStack.tryTop();
+        const uint32_t siblingSeq = (parentUnused != nullptr) ? ++(parentUnused->childCounter) : 0u;
 
         // Collapse entire unhandled subtree into its parent node
         if (frame.isUnused && !frame.hasUsedDescendant) {
-            dropPendingTail();
-            if (!this->unusedStack.empty()) {
-                this->unusedPendingNodes.push_back(PendingUnused{
+            this->unusedPendingNodes.truncate(start);
+            if (parentUnused != nullptr) {
+                this->unusedPendingNodes.push(PendingUnused{
                     .node = node,
                     .siblingSeq = siblingSeq,
                 });
@@ -144,11 +121,11 @@ namespace Parser::Visitors {
         }
 
         // Coalesce contiguous unused sibling runs in O(1) per sibling via `siblingSeq`
-        if (!this->unusedStack.empty()) {
-            this->unusedStack.back().hasUsedDescendant = true;
+        if (parentUnused != nullptr) {
+            parentUnused->hasUsedDescendant = true;
         }
-        if (total > start) {
-            std::span<const PendingUnused> pending(this->unusedPendingNodes.data() + start, total - start);
+        const std::span<const PendingUnused> pending = this->unusedPendingNodes.sliceFrom(start);
+        if (!pending.empty()) {
             ts::Node runStart = pending.front().node;
             ts::Node runEnd = runStart;
             uint32_t prevSeq = pending.front().siblingSeq;
@@ -164,7 +141,7 @@ namespace Parser::Visitors {
                 prevSeq = curr.siblingSeq;
             }
             this->emitUnusedNodeDiagnostic(runStart, runEnd);
-            dropPendingTail();
+            this->unusedPendingNodes.truncate(start);
         }
     }
     void CSTVisitor::reportUnusedNode(ts::Node node, NodeState state) {
@@ -174,8 +151,8 @@ namespace Parser::Visitors {
         if (this->onDiagnostic == nullptr || !this->configs.reportUnusedCSTNodes) {
             return;
         }
-        if (!this->unusedStack.empty()) {
-            this->unusedStack.back().isUnused = true;
+        if (UnusedFrame *topUnused = this->unusedStack.tryTop()) {
+            topUnused->isUnused = true;
             return;
         }
         this->emitUnusedNodeDiagnostic(node, node);
@@ -183,9 +160,10 @@ namespace Parser::Visitors {
 
     // Node dispatch hooks
     ts::VisitAction CSTVisitor::onNode(ts::Node node) {
-        const bool parentHandled = !this->traversalStack.empty() &&
-            (this->traversalStack.back() == TraversalTag::ConsumerHandled ||
-             this->traversalStack.back() == TraversalTag::ParentInherited);
+        const TraversalTag *parentTag = this->traversalStack.tryTop();
+        const bool parentHandled = (parentTag != nullptr) &&
+            (*parentTag == TraversalTag::ConsumerHandled ||
+             *parentTag == TraversalTag::ParentInherited);
         const bool consumerHandled = (this->consumer.onValidEnter != nullptr)
             ? this->consumer.onValidEnter(this->consumer.ctx, node, this->currentFieldId)
             : false;
@@ -195,12 +173,11 @@ namespace Parser::Visitors {
         const TraversalTag tag = consumerHandled
             ? TraversalTag::ConsumerHandled
             : (effectiveHandled ? TraversalTag::ParentInherited : TraversalTag::ValidUnhandled);
-        this->traversalStack.push_back(tag);
 
+        this->traversalStack.push(tag);
         if (!effectiveHandled) {
             this->reportUnusedNode(node, NodeState::Valid);
         }
-
         return ts::VisitAction::Continue;
     }
     ts::VisitAction CSTVisitor::onError(ts::Node node) {
@@ -237,15 +214,16 @@ namespace Parser::Visitors {
     }
     ts::VisitAction CSTVisitor::onEnter(ts::Node node, ts::FieldId fieldId) {
         this->currentFieldId = fieldId;
-
         // Classify syntax errors BEFORE checking `isExtra()` (Tree-sitter marks `ERROR` nodes as extra)
         const NodeState state = classify(node);
         if (state != NodeState::Valid) {
-            if (this->extraDepth == 0u && !this->unusedStack.empty()) {
-                ++this->unusedStack.back().childCounter;
-                this->unusedStack.back().hasUsedDescendant = true;
+            if (this->extraDepth == 0u) {
+                if (UnusedFrame *topUnused = this->unusedStack.tryTop()) {
+                    ++(topUnused->childCounter);
+                    topUnused->hasUsedDescendant = true;
+                }
             }
-            this->traversalStack.push_back(TraversalTag::ExtraOrError);
+            this->traversalStack.push(TraversalTag::ExtraOrError);
             switch (state) {
                 case NodeState::Error:
                     return this->onError(node);
@@ -256,50 +234,44 @@ namespace Parser::Visitors {
                     return this->onMissing(node);
             }
         }
-
         // Skip valid comment / trivia subtrees while splitting unused-node ranges around them
         if (this->extraDepth > 0u) {
-            this->traversalStack.push_back(TraversalTag::ExtraOrError);
+            this->traversalStack.push(TraversalTag::ExtraOrError);
             return ts::VisitAction::Continue;
         }
         if (node.isExtra()) {
             // Advance `childCounter` to split sibling runs across comments, and mark
             // `hasUsedDescendant` so enclosing unhandled rules don't collapse over inline comments
-            if (!this->unusedStack.empty()) {
-                ++this->unusedStack.back().childCounter;
-                this->unusedStack.back().hasUsedDescendant = true;
+            if (UnusedFrame *topUnused = this->unusedStack.tryTop()) {
+                ++(topUnused->childCounter);
+                topUnused->hasUsedDescendant = true;
             }
             if (!node.hasError()) {
-                this->traversalStack.push_back(TraversalTag::ExtraOrError);
+                this->traversalStack.push(TraversalTag::ExtraOrError);
                 return ts::VisitAction::SkipChildren;
             }
             this->extraDepth = 1u;
-            this->traversalStack.push_back(TraversalTag::ExtraScope);
+            this->traversalStack.push(TraversalTag::ExtraScope);
             return ts::VisitAction::Continue;
         }
-
         const bool trackUnused = this->configs.reportUnusedCSTNodes && (this->onDiagnostic != nullptr);
         if (trackUnused) {
-            this->unusedStack.push_back(UnusedFrame{
+            this->unusedStack.push(UnusedFrame{
                 .pendingStart = static_cast<uint32_t>(this->unusedPendingNodes.size()),
             });
         }
-
         const size_t depthBefore = this->traversalStack.size();
         const ts::VisitAction action = this->onNode(node);
         if (this->traversalStack.size() == depthBefore) {
-            this->traversalStack.push_back(TraversalTag::ParentInherited);
+            this->traversalStack.push(TraversalTag::ParentInherited);
         }
         return action;
     }
     void CSTVisitor::onLeave(ts::Node node) {
-        if (this->traversalStack.empty()) {
+        TraversalTag tag{};
+        if (!this->traversalStack.tryPop(tag)) {
             return;
         }
-
-        const TraversalTag tag = this->traversalStack.back();
-        this->traversalStack.pop_back();
-
         if (tag == TraversalTag::ExtraScope) {
             this->extraDepth = 0u;
             return;
@@ -307,7 +279,6 @@ namespace Parser::Visitors {
         if (tag == TraversalTag::ExtraOrError) {
             return;
         }
-
         if (tag == TraversalTag::ConsumerHandled && this->consumer.onValidLeave != nullptr) {
             this->consumer.onValidLeave(this->consumer.ctx, node);
         }

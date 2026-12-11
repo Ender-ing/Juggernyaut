@@ -20,16 +20,17 @@
 namespace Data {
     namespace Host {
         // FileBuffer changes
-        struct ByteEdit {
-            FileByte startByte = 0;
-            FileByte oldEndByte = 0;
+        struct TextEdit {
+            TextPoint start;
+            TextPoint end;
             std::string text;
+            bool isUTF8 = false; // false = UTF-16, true = UTF-8
         };
 
         struct FileChangeRequest {
             enum class Kind { Full, Edit, Reload } kind = Kind::Full; // Default to full changes
             std::string content = ""; // Used for Kind::Full
-            std::vector<ByteEdit> edits; // Used for Kind::Edits
+            std::vector<TextEdit> edits; // Used for Kind::Edits
         };
 
         class JUG_DATA_API VFS {
@@ -51,7 +52,8 @@ namespace Data {
                 // Internal
                 File* getFilePtr(const std::string& path) ;
                 void setFileContent(const std::string& path, std::string &newContent) ;
-                void editFileContent(const std::string& path, std::vector<ByteEdit> &edits) ; // Compacts files too!
+                FileByte toByteOffset(File* file, TextPoint pos, bool isUTF8) ;
+                void editFileContent(const std::string& path, std::vector<TextEdit> &edits) ; // Compacts files too!
                 void fetchLocalFileContent(const std::string& path) ;
 
             protected:
@@ -73,7 +75,7 @@ namespace Data {
                 // External Management functions (Should not be called within the front-end!)
                 // Note: newContent & edits will be moved!
                 void updateFile(const std::string& path, std::string& newContent) ; // Kind::Full
-                void editFile(const std::string& path, std::vector<ByteEdit> &edits) ; // Kind::Edit
+                void editFile(const std::string& path, std::vector<TextEdit> &edits) ; // Kind::Edit
                 void reloadFile(const std::string& path) ; // Kind::Reload
                 const std::string getURI(const FileId& id) ;
 

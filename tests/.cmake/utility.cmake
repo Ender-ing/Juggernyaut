@@ -12,10 +12,13 @@ macro(link_external_test_target CURR_TARGET EXTERNAL)
         ${EXTERNAL}
     )
     if(WIN32)
+        set(_diff_dir "$<NOT:$<STREQUAL:$<TARGET_FILE_DIR:${EXTERNAL}>,$<TARGET_FILE_DIR:${CURR_TARGET}>>>")
         add_custom_command(TARGET ${CURR_TARGET} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:${EXTERNAL}>"
-            "$<TARGET_FILE_DIR:${CURR_TARGET}>"
+            COMMAND $<${_diff_dir}:${CMAKE_COMMAND}>
+                    $<${_diff_dir}:-E>
+                    $<${_diff_dir}:copy_if_different>
+                    $<${_diff_dir}:$<TARGET_FILE:${EXTERNAL}>>
+                    $<${_diff_dir}:$<TARGET_FILE_DIR:${CURR_TARGET}>>
         )
     endif()
 endmacro()

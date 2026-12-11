@@ -6,6 +6,7 @@
 #pragma once
 
 #include "common/headers.hpp"
+#include "common/Stack.hpp"
 #include "../dynamic.hpp" // JUG_PARSER_API
 
 // Tree-sitter
@@ -27,6 +28,8 @@
 namespace Parser::Lowering {
     using File = Data::Host::File;
     using AST = Data::Parser::AST;
+    using Diagnostic = Data::Diagnostics::Diagnostic;
+    using ModifiableEvent = Data::Diagnostics::ModifiableEvent;
 
     // Workflow & Lifecycle:
     // 1. Setup (`reset`):
@@ -42,12 +45,12 @@ namespace Parser::Lowering {
     //      runs `rule.onEnter(*this, ...)`, and pushes an `ASTFrame`.
     //    - `PassThrough`: Emits no frame; updates `activeForwardedField` (saved on `forwardedFieldStack`).
     //    - `MutateParent`: Stamps `astKind`, `subKind` (respecting `clobberSubKind`), and `flags` onto
-    //      `astStack.back()` (guarded by `targetParent`) and runs `rule.onEnter`.
-    //    - `MutateNext`: Stages `subKind` and `flags` on `astStack.back()` for the next sibling `EmitNode`.
+    //      `astStack.top()` (guarded by `targetParent`) and runs `rule.onEnter`.
+    //    - `MutateNext`: Stages `subKind` and `flags` on `astStack.top()` for the next sibling `EmitNode`.
     //    - `Ignore` / `Unhandled`: Returns `true` (handled) or `false` (unhandled; `onValidLeave` skipped).
     //
     // 3. Error recovery (`onSyntaxError` <- `CSTVisitor`):
-    //    Sets `ASTFlags::HasError` on `astStack.back()` while preserving its `ASTKind` (so valid
+    //    Sets `ASTFlags::HasError` on `astStack.top()` while preserving its `ASTKind` (so valid
     //    children/bodies remain usable by IDE/semantic passes), clears unconsumed prefix staging,
     //    and appends an isolated `ASTKind::Dirty` child covering the broken span.
     //
@@ -108,11 +111,11 @@ namespace Parser::Lowering {
             // Pending children use Structure-of-Arrays (`astPendingChildren` + `astPendingFields`) so
             // `finalizeFrame` only touches compact 2B `ts::FieldId`s when `resolveChildRoles` is set and
             // commits finalized `ASTNode` slices into `AST::nodes` in a single contiguous bulk copy.
-            std::vector<ActiveCSTEntry> cstStack;
-            std::vector<ASTFrame> astStack;
-            std::vector<ASTNode> astPendingChildren;
-            std::vector<ts::FieldId> astPendingFields;
-            std::vector<ForwardedFieldFrame> forwardedFieldStack;
+            Common::Stack<ActiveCSTEntry> cstStack;
+            Common::Stack<ASTFrame> astStack;
+            Common::Stack<ASTNode> astPendingChildren;
+            Common::Stack<ts::FieldId> astPendingFields;
+            Common::Stack<ForwardedFieldFrame> forwardedFieldStack;
             // Transient per-file lexeme deduplication map (borrows immutable `File::content` slices during parse;
             // cleared on `takeAST` so persisted `AST`s retain zero hash-table overhead).
             std::unordered_map<std::string_view, Data::Parser::LexemeId> lexemeScratchIndex;
@@ -120,6 +123,10 @@ namespace Parser::Lowering {
             void clearScratch(bool trimExcessCapacity) noexcept;
             [[nodiscard]] Data::Parser::LexemeId internSourceLexeme(std::string_view sourceSlice) ;
             void finalizeFrame(ts::Node node, const SymbolRule &rule) ;
+
+            const ModifiableEvent *onDiagnostic = nullptr;
+            unsigned int emittedDiagnostics = 0u;
+            bool loweringErrors = false;
 
         public:
             explicit ASTBuilder(const LoweringTable *loweringTable = nullptr) noexcept;
@@ -135,6 +142,7 @@ namespace Parser::Lowering {
 
             // Prepare builder for a new file parse
             void reset(const File *targetFile = nullptr, std::vector<ImportRequest> *importSink = nullptr,
+                const ModifiableEvent *diagnosticCallback = nullptr,
                 const LoweringTable *overrideTable = nullptr, void *perParseUserContext = nullptr) ;
 
             // `Visitors::CSTConsumer` interface
@@ -160,6 +168,15 @@ namespace Parser::Lowering {
 
             // Output extraction (clears transient per-file pointers & trims oversized scratch buffers)
             [[nodiscard]] std::unique_ptr<AST> takeAST() noexcept;
+
+            // Diagnostics
+            bool canEmitDiagnostics() const noexcept;
+            void emitDiagnostic(Diagnostic &diag) ;
+            void emitDiagnostic(ts::Node node, Diagnostic &diag) ;
+            void emitDiagnostic(ts::Node first, ts::Node last, Diagnostic &diag) ;
+            void emitDiagnostic(const ASTNode &node, Diagnostic &diag) ;
+            void emitDiagnostic(const ASTNode &first, const ASTNode &last, Diagnostic &diag) ;
+            [[nodiscard]] bool hasLoweringErrors() const noexcept;
     };
 }
 

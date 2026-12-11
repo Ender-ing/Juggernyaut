@@ -35,7 +35,14 @@ async function start() {
     const executable: Executable = {
         command: command.cmd,
         transport: TransportKind.stdio,
-        args: command.args
+        args: command.args,
+        options: {
+            env: {
+                ...process.env
+                //MIMALLOC_PURGE_DELAY: '0'
+                //MIMALLOC_SHOW_STATS: '1'
+            }
+        }
     };
 
     const serverOptions: ServerOptions = {

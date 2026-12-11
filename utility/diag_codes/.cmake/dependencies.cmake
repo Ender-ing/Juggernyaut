@@ -1,6 +1,0 @@
-message(STATUS "[DEPENDENCIES] Checking dependencies...")
-
-# ANTLR4
-set(NEED_JAVA ON)
-set(ANTLR4_TAG 4.13.2)
-set(ANTLR4_HASH eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76)

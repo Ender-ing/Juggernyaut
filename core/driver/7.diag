@@ -34,3 +34,5 @@
 -detected an invalid input/export uri value. (Expecting a valid path to a '.jug' source file)
 18[TXT $NAME]:
 -the project '$NAME' has been added.
+19:
+-external dependencies have been disabled. (Validation skipped)

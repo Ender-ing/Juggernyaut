@@ -10,3 +10,11 @@ dep_check()
 # Add tests
 add_test_target(JugTestsCore ${CMAKE_CURRENT_LIST_DIR})
 target_sources_search(JugTestsCore ${CMAKE_CURRENT_LIST_DIR}/parser/*.cpp TRUE)
+
+# Link core libraries under test
+add_dependencies(JugTestsCore JuggernyautParserLibrary)
+target_link_libraries(JugTestsCore PRIVATE JuggernyautParserLibrary)
+target_include_directories(JugTestsCore SYSTEM PRIVATE
+    ${JUG_DEPENDENCIES_DIR}/tree-sitter/lib/include
+    ${JUG_DEPENDENCIES_DIR}/cpp-tree-sitter/include
+)

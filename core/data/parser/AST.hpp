@@ -24,7 +24,7 @@
 
 namespace Data::Parser {
     // Formatting options for `AST::toSExpr`
-    struct ASTDumpOptions {
+    struct JUG_DATA_API ASTDumpOptions {
         bool pretty = false;        // Multi-line indented tree vs single-line S-expression
         bool includeSpans = false;  // Emit `@start..end` byte offsets on every node (`Dirty` always emits spans)
         bool includeLexemes = true; // Emit escaped `"..."` text for nodes with an interned `lexemeId`
@@ -50,6 +50,7 @@ namespace Data::Parser {
         // Source text & diagnostic range resolution from compact `ByteSpan`
         [[nodiscard]] std::string_view textOf(const ASTNode &target, const Host::File &sourceFile) const noexcept;
         [[nodiscard]] Diagnostics::Range rangeOf(const ASTNode &target, const Host::File &sourceFile) const noexcept;
+        [[nodiscard]] Diagnostics::Range rangeOf(const ASTNode &first, const ASTNode &last, const Host::File &sourceFile) const noexcept;
 
         // Iterative S-expression debug dump
         [[nodiscard]] std::string toSExpr(ASTDumpOptions options = {}, uint32_t rootIndex = 0u) const ;

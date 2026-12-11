@@ -8,32 +8,25 @@
 // C++ headers
 #include <algorithm>
 
+// CST range helpers
+#include "../internal/cstDiagnostics.hpp"
+
 namespace Parser::Lowering {
     namespace Helper {
         constexpr size_t MAX_RETAINED_STACK_CAPACITY = 512u;
         constexpr size_t MAX_RETAINED_PENDING_CAPACITY = 4096u;
         constexpr size_t MAX_RETAINED_LEXEME_BUCKETS = 4096u;
         constexpr size_t MAX_INITIAL_AST_RESERVE = 65536u; // ~2 MB cap on initial reserve
-        template <typename T>
-        void resetBuffer(std::vector<T> &vec, bool trimExcess, size_t maxRetainedCap) noexcept {
-            vec.clear();
-            if (trimExcess && vec.capacity() > maxRetainedCap) {
-                std::vector<T>{}.swap(vec);
-            }
-        }
+        constexpr uint32_t MAX_LOWERING_DIAGNOSTICS = 500u;
     }
 
     void ASTBuilder::clearScratch(bool trimExcessCapacity) noexcept {
-        Helper::resetBuffer(this->cstStack, trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
-        Helper::resetBuffer(this->astStack, trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
-        Helper::resetBuffer(this->astPendingChildren, trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
-        Helper::resetBuffer(this->astPendingFields, trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
-        Helper::resetBuffer(this->forwardedFieldStack, trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
-
-        this->lexemeScratchIndex.clear();
-        if (trimExcessCapacity && this->lexemeScratchIndex.bucket_count() > Helper::MAX_RETAINED_LEXEME_BUCKETS) {
-            std::unordered_map<std::string_view, Data::Parser::LexemeId>{}.swap(this->lexemeScratchIndex);
-        }
+        this->cstStack.reset(trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
+        this->astStack.reset(trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
+        this->astPendingChildren.reset(trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
+        this->astPendingFields.reset(trimExcessCapacity, Helper::MAX_RETAINED_PENDING_CAPACITY);
+        this->forwardedFieldStack.reset(trimExcessCapacity, Helper::MAX_RETAINED_STACK_CAPACITY);
+        Common::Utility::resetHashTable(this->lexemeScratchIndex, trimExcessCapacity, Helper::MAX_RETAINED_LEXEME_BUCKETS);
     }
     Data::Parser::LexemeId ASTBuilder::internSourceLexeme(std::string_view sourceSlice) {
         if (const auto it = this->lexemeScratchIndex.find(sourceSlice); it != this->lexemeScratchIndex.end()) {
@@ -44,23 +37,24 @@ namespace Parser::Lowering {
         return id;
     }
     void ASTBuilder::finalizeFrame(ts::Node node, const SymbolRule &rule) {
-        if (this->ast == nullptr || this->astStack.empty() ||
-            this->astStack.back().nodeId != node.getID()) {
+        if (this->ast == nullptr) {
             return;
         }
 
-        ASTFrame frame = this->astStack.back();
-        this->astStack.pop_back();
-
+        ASTFrame frame{};
+        if (!this->astStack.popIf(frame, [id = node.getID()](const ASTFrame &f) noexcept {
+                return f.nodeId == id;
+            })) {
+            return;
+        }
         const size_t start = frame.pendingStart;
-        const size_t total = this->astPendingChildren.size();
+        std::span<ASTNode> children = this->astPendingChildren.sliceFrom(start);
 
-        if (total > start) {
-            const size_t count = total - start;
-            std::span<ASTNode> children(this->astPendingChildren.data() + start, count);
+        if (!children.empty()) {
+            const size_t count = children.size();
 
             if (this->table != nullptr && rule.resolveChildRoles) {
-                std::span<const ts::FieldId> fields(this->astPendingFields.data() + start, count);
+                const std::span<const ts::FieldId> fields = this->astPendingFields.sliceFrom(start);
                 const ASTKind roleOwner = (frame.astNode.kind != ASTKind::Dirty) ? frame.astNode.kind : rule.astKind;
                 for (size_t i = 0; i < count; ++i) {
                     if (fields[i] != ts::FieldId::None) {
@@ -73,23 +67,20 @@ namespace Parser::Lowering {
             frame.astNode.childCount = static_cast<uint32_t>(count);
             this->ast->nodes.insert(this->ast->nodes.end(), children.begin(), children.end());
 
-            this->astPendingChildren.resize(start);
-            this->astPendingFields.resize(start);
+            this->astPendingChildren.truncate(start);
+            this->astPendingFields.truncate(start);
         }
 
         if (rule.onLeave != nullptr && (!frame.astNode.hasError() || rule.runHooksOnError)) {
             rule.onLeave(*this, node, frame.astNode);
         }
 
-        if (!this->astStack.empty()) {
+        if (ASTFrame *parent = this->astStack.tryTop()) {
             const uint32_t stagedIdx = static_cast<uint32_t>(this->astPendingChildren.size());
-            this->astPendingChildren.push_back(frame.astNode);
-            this->astPendingFields.push_back(frame.cstFieldId);
-            if (rule.attachToNext) {
-                ASTFrame &parent = this->astStack.back();
-                if (parent.prefixStart == ASTFrame::NO_SLOT) {
-                    parent.prefixStart = stagedIdx;
-                }
+            this->astPendingChildren.push(frame.astNode);
+            this->astPendingFields.push(frame.cstFieldId);
+            if (rule.attachToNext && parent->prefixStart == ASTFrame::NO_SLOT) {
+                parent->prefixStart = stagedIdx;
             }
         } else if (frame.reservedSlot != ASTFrame::NO_SLOT) {
             this->ast->nodes[frame.reservedSlot] = frame.astNode;
@@ -107,15 +98,21 @@ namespace Parser::Lowering {
     }
 
     void ASTBuilder::reset(const File *targetFile, std::vector<ImportRequest> *importSink,
-        const LoweringTable *overrideTable, void *perParseUserContext) {
+        const ModifiableEvent *diagnosticCallback, const LoweringTable *overrideTable,
+        void *perParseUserContext) {
         this->clearScratch(false);
         if (overrideTable != nullptr) {
             this->table = overrideTable;
         }
         this->file = targetFile;
         this->imports = importSink;
+        this->onDiagnostic = (diagnosticCallback != nullptr && *diagnosticCallback != nullptr)
+            ? diagnosticCallback
+            : nullptr;
         this->userContext = perParseUserContext;
         this->ast = std::make_unique<AST>();
+        this->emittedDiagnostics = 0u;
+        this->loweringErrors = false;
 
         // ~1 AST node per 8 source bytes avoids repeated multi-megabyte vector reallocations
         if (targetFile != nullptr) {
@@ -135,11 +132,13 @@ namespace Parser::Lowering {
         }
 
         const ts::Symbol sym = node.getSymbol();
-        const ts::Symbol cstParent = !this->cstStack.empty()
-            ? this->cstStack.back().symbol
+        const ActiveCSTEntry *cstTop = this->cstStack.tryTop();
+        const ts::Symbol cstParent = (cstTop != nullptr)
+            ? cstTop->symbol
             : LoweringTable::ANY_CST_SYMBOL;
-        const ASTKind astParent = !this->astStack.empty()
-            ? this->astStack.back().astNode.kind
+        const ASTFrame *astTop = this->astStack.tryTop();
+        const ASTKind astParent = (astTop != nullptr)
+            ? astTop->astNode.kind
             : ASTKind::None;
 
         const SymbolRule &rule = this->table->lookupSymbol(sym, cstParent, astParent);
@@ -148,7 +147,7 @@ namespace Parser::Lowering {
                 return false;
 
             case LoweringOp::Ignore: {
-                this->cstStack.push_back(ActiveCSTEntry{.symbol = sym, .rule = &rule});
+                this->cstStack.push(ActiveCSTEntry{.symbol = sym, .rule = &rule});
                 if (rule.onEnter != nullptr) {
                     ASTNode dummy{};
                     rule.onEnter(*this, node, dummy);
@@ -157,19 +156,18 @@ namespace Parser::Lowering {
             }
 
             case LoweringOp::MutateParent: {
-                this->cstStack.push_back(ActiveCSTEntry{.symbol = sym, .rule = &rule});
-                if (!this->astStack.empty()) {
-                    ASTFrame &parent = this->astStack.back();
-                    if (rule.targetParent == ASTKind::None || parent.astNode.kind == rule.targetParent) {
-                        if (rule.astKind != ASTKind::None && parent.astNode.kind != ASTKind::Dirty) {
-                            parent.astNode.kind = rule.astKind;
+                this->cstStack.push(ActiveCSTEntry{.symbol = sym, .rule = &rule});
+                if (ASTFrame *parent = this->astStack.tryTop()) {
+                    if (rule.targetParent == ASTKind::None || parent->astNode.kind == rule.targetParent) {
+                        if (rule.astKind != ASTKind::None && parent->astNode.kind != ASTKind::Dirty) {
+                            parent->astNode.kind = rule.astKind;
                         }
-                        if (rule.subKind != 0u && (rule.clobberSubKind || parent.astNode.subKind == 0u)) {
-                            parent.astNode.subKind = rule.subKind;
+                        if (rule.subKind != 0u && (rule.clobberSubKind || parent->astNode.subKind == 0u)) {
+                            parent->astNode.subKind = rule.subKind;
                         }
-                        parent.astNode.flags = static_cast<uint16_t>(parent.astNode.flags | rule.flags);
+                        parent->astNode.flags = static_cast<uint16_t>(parent->astNode.flags | rule.flags);
                         if (rule.onEnter != nullptr) {
-                            rule.onEnter(*this, node, parent.astNode);
+                            rule.onEnter(*this, node, parent->astNode);
                         }
                     }
                 }
@@ -177,14 +175,13 @@ namespace Parser::Lowering {
             }
 
             case LoweringOp::MutateNext: {
-                this->cstStack.push_back(ActiveCSTEntry{.symbol = sym, .rule = &rule});
-                if (!this->astStack.empty()) {
-                    ASTFrame &scope = this->astStack.back();
-                    if (rule.targetParent == ASTKind::None || scope.astNode.kind == rule.targetParent) {
-                        if (rule.subKind != 0u && (rule.clobberSubKind || scope.pendingNextSubKind == 0u)) {
-                            scope.pendingNextSubKind = rule.subKind;
+                this->cstStack.push(ActiveCSTEntry{.symbol = sym, .rule = &rule});
+                if (ASTFrame *scope = this->astStack.tryTop()) {
+                    if (rule.targetParent == ASTKind::None || scope->astNode.kind == rule.targetParent) {
+                        if (rule.subKind != 0u && (rule.clobberSubKind || scope->pendingNextSubKind == 0u)) {
+                            scope->pendingNextSubKind = rule.subKind;
                         }
-                        scope.pendingNextFlags = static_cast<uint16_t>(scope.pendingNextFlags | rule.flags);
+                        scope->pendingNextFlags = static_cast<uint16_t>(scope->pendingNextFlags | rule.flags);
                         if (rule.onEnter != nullptr) {
                             ASTNode dummy{};
                             rule.onEnter(*this, node, dummy);
@@ -195,19 +192,18 @@ namespace Parser::Lowering {
             }
 
             case LoweringOp::PassThrough: {
-                this->cstStack.push_back(ActiveCSTEntry{.symbol = sym, .rule = &rule});
-                if (!this->astStack.empty()) {
-                    ASTFrame &parent = this->astStack.back();
-                    const ts::FieldId prev = parent.activeForwardedField;
+                this->cstStack.push(ActiveCSTEntry{.symbol = sym, .rule = &rule});
+                if (ASTFrame *parent = this->astStack.tryTop()) {
+                    const ts::FieldId prev = parent->activeForwardedField;
                     const ts::FieldId next = rule.forwardField
                         ? ((fieldId != ts::FieldId::None) ? fieldId : prev)
                         : ts::FieldId::None;
                     if (next != prev) {
-                        this->forwardedFieldStack.push_back(ForwardedFieldFrame{
+                        this->forwardedFieldStack.push(ForwardedFieldFrame{
                             .nodeId = node.getID(),
                             .prevField = prev,
                         });
-                        parent.activeForwardedField = next;
+                        parent->activeForwardedField = next;
                     }
                 }
                 if (rule.onEnter != nullptr) {
@@ -218,7 +214,7 @@ namespace Parser::Lowering {
             }
 
             case LoweringOp::EmitNode: {
-                this->cstStack.push_back(ActiveCSTEntry{.symbol = sym, .rule = &rule});
+                this->cstStack.push(ActiveCSTEntry{.symbol = sym, .rule = &rule});
                 if (this->ast == nullptr) {
                     this->ast = std::make_unique<AST>();
                 }
@@ -228,23 +224,22 @@ namespace Parser::Lowering {
                 uint16_t initialSubKind = rule.subKind;
                 uint16_t initialFlags = rule.flags;
 
-                if (!this->astStack.empty()) {
-                    ASTFrame &parent = this->astStack.back();
+                if (ASTFrame *parent = this->astStack.tryTop()) {
                     if (effectiveField == ts::FieldId::None) {
-                        effectiveField = parent.activeForwardedField;
+                        effectiveField = parent->activeForwardedField;
                     }
                     // Claim staged sibling-prefix modifiers & prefix nodes (e.g. `@directive`, `export`)
                     if (!rule.attachToNext) {
-                        if (parent.pendingNextSubKind != 0u && initialSubKind == 0u) {
-                            initialSubKind = parent.pendingNextSubKind;
+                        if (parent->pendingNextSubKind != 0u && initialSubKind == 0u) {
+                            initialSubKind = parent->pendingNextSubKind;
                         }
-                        initialFlags = static_cast<uint16_t>(initialFlags | parent.pendingNextFlags);
-                        parent.pendingNextSubKind = 0u;
-                        parent.pendingNextFlags = 0u;
+                        initialFlags = static_cast<uint16_t>(initialFlags | parent->pendingNextFlags);
+                        parent->pendingNextSubKind = 0u;
+                        parent->pendingNextFlags = 0u;
 
-                        if (parent.prefixStart != ASTFrame::NO_SLOT) {
-                            startOffset = parent.prefixStart;
-                            parent.prefixStart = ASTFrame::NO_SLOT;
+                        if (parent->prefixStart != ASTFrame::NO_SLOT) {
+                            startOffset = parent->prefixStart;
+                            parent->prefixStart = ASTFrame::NO_SLOT;
                         }
                     }
                 }
@@ -276,7 +271,7 @@ namespace Parser::Lowering {
                 if (rule.onEnter != nullptr) {
                     rule.onEnter(*this, node, frame.astNode);
                 }
-                this->astStack.push_back(frame);
+                this->astStack.push(frame);
                 return true;
             }
 
@@ -285,21 +280,22 @@ namespace Parser::Lowering {
         }
     }
     void ASTBuilder::onValidLeave(ts::Node node) {
-        if (this->table == nullptr || this->cstStack.empty()) {
+        ActiveCSTEntry active{};
+        if (this->table == nullptr || !this->cstStack.tryPop(active) || active.rule == nullptr) {
             return;
         }
 
-        const ActiveCSTEntry active = this->cstStack.back();
-        this->cstStack.pop_back();
-
         const SymbolRule &rule = *active.rule;
-        if (rule.op == LoweringOp::PassThrough &&
-            !this->forwardedFieldStack.empty() &&
-            this->forwardedFieldStack.back().nodeId == node.getID()) {
-            const ts::FieldId restored = this->forwardedFieldStack.back().prevField;
-            this->forwardedFieldStack.pop_back();
-            if (!this->astStack.empty()) {
-                this->astStack.back().activeForwardedField = restored;
+        if (rule.op == LoweringOp::PassThrough) {
+            if (ForwardedFieldFrame fwd{};
+                this->forwardedFieldStack.popIf(fwd,
+                    [id = node.getID()](const ForwardedFieldFrame &f) noexcept {
+                        return f.nodeId == id;
+                    }
+                )) {
+                if (ASTFrame *parent = this->astStack.tryTop()) {
+                    parent->activeForwardedField = fwd.prevField;
+                }
             }
         }
 
@@ -307,10 +303,9 @@ namespace Parser::Lowering {
             this->finalizeFrame(node, rule);
         } else if (rule.onLeave != nullptr && (!node.hasError() || rule.runHooksOnError)) {
             if (rule.op == LoweringOp::MutateParent) {
-                if (!this->astStack.empty()) {
-                    ASTFrame &parent = this->astStack.back();
-                    if (rule.targetParent == ASTKind::None || parent.astNode.kind == rule.targetParent) {
-                        rule.onLeave(*this, node, parent.astNode);
+                if (ASTFrame *parent = this->astStack.tryTop()) {
+                    if (rule.targetParent == ASTKind::None || parent->astNode.kind == rule.targetParent) {
+                        rule.onLeave(*this, node, parent->astNode);
                     }
                 }
             } else {
@@ -320,24 +315,24 @@ namespace Parser::Lowering {
         }
     }
     void ASTBuilder::onSyntaxError(ts::Node errorNode) {
-        if (this->astStack.empty()) {
+        ASTFrame *top = this->astStack.tryTop();
+        if (top == nullptr) {
             return;
         }
 
-        ASTFrame &top = this->astStack.back();
-        // Preserve `top.astNode.kind` so valid sibling/body subtrees stay analyzable in IDE/semantic passes
-        top.astNode.flags = static_cast<uint16_t>(top.astNode.flags | Data::Parser::ASTFlags::HasError);
-        top.prefixStart = ASTFrame::NO_SLOT;
-        top.pendingNextSubKind = 0u;
-        top.pendingNextFlags = 0u;
+        // Preserve `top->astNode.kind` so valid sibling/body subtrees stay analyzable in IDE/semantic passes
+        top->astNode.flags = static_cast<uint16_t>(top->astNode.flags | Data::Parser::ASTFlags::HasError);
+        top->prefixStart = ASTFrame::NO_SLOT;
+        top->pendingNextSubKind = 0u;
+        top->pendingNextFlags = 0u;
 
         const ts::Extent<uint32_t> bytes = errorNode.getByteRange();
-        this->astPendingChildren.push_back(ASTNode{
+        this->astPendingChildren.push(ASTNode{
             .kind = ASTKind::Dirty,
             .flags = Data::Parser::ASTFlags::HasError,
             .span = Data::Parser::ByteSpan{.start = bytes.start, .end = bytes.end},
         });
-        this->astPendingFields.push_back(top.activeForwardedField);
+        this->astPendingFields.push(top->activeForwardedField);
     }
 
     // Context helpers exposed to `SymbolRule::Hook`
@@ -386,6 +381,7 @@ namespace Parser::Lowering {
         this->clearScratch(true);
         this->file = nullptr;
         this->imports = nullptr;
+        this->onDiagnostic = nullptr;
         this->userContext = nullptr;
 
         // Shrink the AST
@@ -399,5 +395,78 @@ namespace Parser::Lowering {
         }
 
         return std::move(this->ast);
+    }
+
+    // Diagnostics
+    bool ASTBuilder::canEmitDiagnostics() const noexcept {
+        return this->onDiagnostic != nullptr &&
+               *this->onDiagnostic != nullptr &&
+               this->emittedDiagnostics < Helper::MAX_LOWERING_DIAGNOSTICS;
+    }
+    void ASTBuilder::emitDiagnostic(Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        ++(this->emittedDiagnostics);
+        diag.file = this->file;
+        (*this->onDiagnostic)(diag);
+        // Check for later modifications
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+    }
+    void ASTBuilder::emitDiagnostic(ts::Node node, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (!node.isNull()) {
+            diag.range = Internal::CSTDiagnostics::toRange(node);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(ts::Node first, ts::Node last, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (!first.isNull() && !last.isNull()) {
+            diag.range = Internal::CSTDiagnostics::toRange(first, last);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(const ASTNode &target, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (this->ast != nullptr && this->file != nullptr) {
+            diag.range = this->ast->rangeOf(target, *this->file);
+        }
+        this->emitDiagnostic(diag);
+    }
+    void ASTBuilder::emitDiagnostic(const ASTNode &first, const ASTNode &last, Diagnostic &diag) {
+        if (diag.severity == Data::Diagnostics::Severity::Error) {
+            this->loweringErrors = true;
+        }
+        if (!this->canEmitDiagnostics()) {
+            return;
+        }
+        if (this->ast != nullptr && this->file != nullptr) {
+            diag.range = this->ast->rangeOf(first, last, *this->file);
+        }
+        this->emitDiagnostic(diag);
+    }
+    bool ASTBuilder::hasLoweringErrors() const noexcept {
+        return this->loweringErrors;
     }
 }

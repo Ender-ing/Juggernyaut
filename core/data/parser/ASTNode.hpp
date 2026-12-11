@@ -24,7 +24,7 @@ namespace Data::Parser {
     // - All *SubKind values must be given a string representation in 'astSubKindName'
     // - All *Flags bit-flags must be given a string representation in 'astFlagName'
 
-    enum class ASTKind : uint16_t {
+    enum class JUG_DATA_API ASTKind : uint16_t {
         // Technical
         None = 0,  // Transparent wrapper / unset
         Dirty = 1, // Unparsed / syntax-error placeholder span
@@ -39,17 +39,24 @@ namespace Data::Parser {
 
         // Statements
         ImportStmt,
-        ImportLibrary
+        ImportLibrary,
+        SillyStmt,
+
+        // MUST BE THE LAST ITEM!
+        _COUNT
     };
 
     // Semantic role this node occupies inside its parent ASTNode
-    enum class ASTRole : uint16_t {
+    enum class JUG_DATA_API ASTRole : uint16_t {
         None = 0, // Positional / unfielded child
 
         // Module & symbol relations
         Source, // Import target (`import_path` string literal or `import_library`)
         Symbol, // Discrete imported/exported symbol identifier (`import { a, b }`)
-        Alias   // Encapsulated module handle (`import ... as handle`)
+        Alias,  // Encapsulated module handle (`import ... as handle`)
+
+        // MUST BE THE LAST ITEM!
+        _COUNT
     };
 
     // Sub-kinds
@@ -58,6 +65,13 @@ namespace Data::Parser {
         constexpr uint16_t None        = 0u;
         constexpr uint16_t Discrete    = 1u; // `import { ... } from ...;`
         constexpr uint16_t Encapsulate = 2u; // `import ... as ...;`
+    }
+    namespace SillySubKind {
+        constexpr uint16_t None        = 0u;
+        constexpr uint16_t Cat         = 1u;
+        constexpr uint16_t Kitty       = 2u;
+        constexpr uint16_t Meow        = 3u;
+        constexpr uint16_t BadCode     = 4u;
     }
 
     // Reserved & common bit-flags on `ASTNode::flags` (lower bits available per-ASTKind)
@@ -72,7 +86,7 @@ namespace Data::Parser {
     }
 
     // Half-open UTF-8 byte span `[start, end)` within `File::content`
-    struct ByteSpan {
+    struct JUG_DATA_API ByteSpan {
         FileByte start = 0;
         FileByte end = 0;
 
@@ -86,7 +100,7 @@ namespace Data::Parser {
     constexpr LexemeId INVALID_LEXEME_ID = ~LexemeId{0};
 
     // Final node (32B exact = 2 per 64B cache line: 8B header + 8B byte span + 8B child slice + 8B lexeme/payload)
-    struct ASTNode {
+    struct JUG_DATA_API ASTNode {
         ASTKind kind = ASTKind::None;
         ASTRole role = ASTRole::None;
         uint16_t subKind = 0;
@@ -118,6 +132,7 @@ namespace Data::Parser {
             case ASTKind::StringLiteral:                                return "StringLiteral";
             case ASTKind::ImportStmt:                                   return "ImportStmt";
             case ASTKind::ImportLibrary:                                return "ImportLibrary";
+            case ASTKind::SillyStmt:                                    return "SillyStmt";
             default:                                                    return "?UnknownKind?";
         }
     }
@@ -139,6 +154,14 @@ namespace Data::Parser {
                 switch (subKind) {
                     case ImportSubKind::Discrete:                       return "Discrete";
                     case ImportSubKind::Encapsulate:                    return "Encapsulate";
+                    default:                                            return "";
+                }
+            case ASTKind::SillyStmt:
+                switch (subKind) {
+                    case SillySubKind::Cat:                             return "Cat";
+                    case SillySubKind::Kitty:                           return "Kitty";
+                    case SillySubKind::Meow:                            return "Meow";
+                    case SillySubKind::BadCode:                         return "BadCode";
                     default:                                            return "";
                 }
             default:

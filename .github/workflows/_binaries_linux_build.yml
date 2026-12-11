@@ -48,47 +48,56 @@ jobs:
         cmake-version: '4.2.x'
 
     - name: Set up Node.js
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v6
       with:
         node-version: 'lts/*'
 
-    - name: Set up JDK 23
-      uses: actions/setup-java@v5
+    - name: Cache dependencies & Node modules
+      uses: actions/cache@v4
       with:
-        java-version: '23'
-        distribution: 'temurin'
+        path: |
+          .deps
+          utility/diag_codes/node_modules
+          extensions/tree-sitter-jug/node_modules
+        key: deps-${{ runner.os }}-${{ inputs.build_platform_name }}-${{ hashFiles('**/*dependencies.cmake', '**/package-lock.json') }}
+        restore-keys: |
+          deps-${{ runner.os }}-${{ inputs.build_platform_name }}-
+
+    - name: Setup ccache
+      if: ${{ !inputs.security_analysis }}
+      uses: hendrikmuhs/ccache-action@v1.2
+      with:
+        key: ccache-${{ runner.os }}-${{ inputs.build_platform_name }}-${{ inputs.build_mode }}
+        max-size: 1G
 
     - name: Install dependencies
       run: |
+        set -e
+        PKGS="build-essential ninja-build"
+        case "${{inputs.build_platform_name}}" in
+          x86_64|arm64)
+            PKGS="$PKGS zlib1g-dev libssl-dev"
+            if [ "${{inputs.build_platform_name}}" = "arm64" ] && [ "${{inputs.bundle_binaries}}" = "true" ]; then
+              PKGS="$PKGS libtiff-dev libwebp7"
+            fi
+            ;;
+          x86_32)
+            sudo dpkg --add-architecture i386
+            PKGS="$PKGS gcc-multilib g++-multilib libstdc++6-13-dbg:i386 libgcc-s1:i386 zlib1g-dev:i386 libssl-dev:i386"
+            ;;
+          arm32)
+            sudo dpkg --add-architecture armhf
+            PKGS="$PKGS gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user-static libstdc++6:armhf libgcc-s1:armhf zlib1g-dev:armhf libssl-dev:armhf"
+            ;;
+        esac
+
         sudo apt-get update -o Acquire::Retries=3
-        sudo apt-get install -y --fix-missing build-essential cmake valgrind
+        sudo apt-get install -y --fix-missing $PKGS
 
-    - name: Install dependencies (64-bit)
-      if: inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64'
-      run: |
-        # Install the native 64-bit libraries
-        sudo apt-get install -y --fix-missing zlib1g-dev libssl-dev
-
-    - name: Install dependencies (32-bit)
-      if: inputs.build_platform_name == 'x86_32'
-      run: |
-        sudo dpkg --add-architecture i386
-        sudo apt-get update -o Acquire::Retries=3
-        sudo apt-get install -y --fix-missing gcc-multilib g++-multilib libstdc++6-13-dbg:i386 libgcc-s1:i386 zlib1g-dev:i386 libssl-dev:i386
-
-    - name: Install dependencies (ARM 32-bit)
-      if: inputs.build_platform_name == 'arm32'
-      run: |
-        sudo dpkg --add-architecture armhf
-        sudo apt-get update -o Acquire::Retries=3
-        sudo apt-get install -y --fix-missing gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user-static libstdc++6:armhf libgcc-s1:armhf zlib1g-dev:armhf libssl-dev:armhf
-
-    - name: Install dependencies dependency (ARM64)
-      if: inputs.build_platform_name == 'arm64'
-      run: |
-        sudo apt-get install -y --fix-missing libtiff-dev libwebp7
-        sudo ln -s /usr/lib/aarch64-linux-gnu/libtiff.so.6 /usr/lib/aarch64-linux-gnu/libtiff.so.5
-        sudo ln -s /usr/lib/aarch64-linux-gnu/libwebp.so.7 /usr/lib/aarch64-linux-gnu/libwebp.so.6
+        if [ "${{inputs.build_platform_name}}" = "arm64" ] && [ "${{inputs.bundle_binaries}}" = "true" ]; then
+          sudo ln -sf /usr/lib/aarch64-linux-gnu/libtiff.so.6 /usr/lib/aarch64-linux-gnu/libtiff.so.5
+          sudo ln -sf /usr/lib/aarch64-linux-gnu/libwebp.so.7 /usr/lib/aarch64-linux-gnu/libwebp.so.6
+        fi
 
     - name: Install Qt Installer Framework (IFW)
       if: inputs.bundle_binaries && (inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64')
@@ -99,36 +108,28 @@ jobs:
         tools: 'tools_ifw'
         set-env: false
 
-    - name: Make the ".build" directory
-      run: mkdir ${{github.workspace}}/.build
-
     - name: Configure CMake
-      if: inputs.build_platform_name != 'x86_32' && inputs.build_platform_name != 'arm32'
       run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
-          -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake" \
-          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
-      working-directory: .build
+        case "${{inputs.build_platform_name}}" in
+          x86_32) TOOLCHAIN=".cmake/target-configs/linux-x86_32-on-x86_64.cmake" ;;
+          arm32)  TOOLCHAIN=".cmake/target-configs/linux-arm32-on-arm64.cmake" ;;
+          *)      TOOLCHAIN=".cmake/target-configs/linux-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake" ;;
+        esac
 
-    - name: Configure CMake (32-bit)
-      if: inputs.build_platform_name == 'x86_32'
-      run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
-          -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-x86_32-on-x86_64.cmake" \
-          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
-      working-directory: .build
+        LAUNCHER_ARGS=""
+        if [ "${{inputs.security_analysis}}" != "true" ]; then
+          LAUNCHER_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        fi
 
-    - name: Configure CMake (ARM 32-bit)
-      if: inputs.build_platform_name == 'arm32'
-      run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
-          -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-arm32-on-arm64.cmake" \
-          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
-      working-directory: .build
+        cmake -S . -B .build -G Ninja \
+          -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
+          -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+          -DJUG_RELEASE_VERSION="${{inputs.release_version}}" \
+          -DJUG_BUILD_TESTS=${{inputs.run_tests}} \
+          $LAUNCHER_ARGS
 
     - name: Build
-      run: cmake --build . --config ${{inputs.build_mode}} --parallel 2 --verbose
-      working-directory: .build
+      run: cmake --build .build --config ${{inputs.build_mode}} --parallel --verbose
 
     - name: Run Tests (optional)
       if: inputs.run_tests
@@ -137,7 +138,7 @@ jobs:
 
     - name: Install (optional)
       if: inputs.bundle_binaries
-      run: cmake --install . --config ${{inputs.build_mode}} --parallel 2 --verbose
+      run: cmake --install . --config ${{inputs.build_mode}} --verbose
       working-directory: .build
 
     - name: Package Native Installer (optional)

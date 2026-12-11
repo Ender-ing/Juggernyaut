@@ -24,9 +24,6 @@
 #include "rules/JugASTMapper.hpp"
 #include "visitors/CSTVisitor.hpp"
 
-// Grab tree sitter language
-extern "C" const TSLanguage* tree_sitter_jug(void); 
-
 namespace Parser {
     // Handle tree sitter parseer
     namespace Internal {
@@ -40,7 +37,7 @@ namespace Parser {
             (void)allocatorInit;
             #endif
 
-            thread_local auto tsParser = ts::Parser::create(ts::Language{tree_sitter_jug()});
+            thread_local auto tsParser = ts::Parser::create(Rules::getJugLanguage());
             return tsParser;
         }
         static Visitors::CSTVisitor& getCSTVisitor() {
@@ -48,7 +45,7 @@ namespace Parser {
             return visitor;
         }
         static Lowering::ASTBuilder& getASTBuilder() {
-            thread_local Lowering::ASTBuilder builder(&Rules::getJugLoweringTable(ts::Language{tree_sitter_jug()}));
+            thread_local Lowering::ASTBuilder builder(&Rules::getJugLoweringTable());
             return builder;
         }
     }
@@ -175,7 +172,7 @@ namespace Parser {
             Visitors::CSTVisitor &visitor = Internal::getCSTVisitor();
             Lowering::ASTBuilder &builder = Internal::getASTBuilder();
 
-            builder.reset(file, &result.imports);
+            builder.reset(file, &result.imports, &this->hooks.onDiagnostic);
             visitor.configure(
                 Visitors::CSTVisitorConfigs{
                     .reportUnusedCSTNodes = this->env->debug.reportUnusedCSTNodes,
@@ -186,7 +183,7 @@ namespace Parser {
             taskScope.update("Parser::CSTToAST", file->canonical.c_str());
             visitor.visit(*tree, builder);
 
-            result.hasSyntaxErrors = visitor.hasSyntaxErrors();
+            result.hasSyntaxErrors = visitor.hasSyntaxErrors() || builder.hasLoweringErrors();
             result.ast = builder.takeAST();
 
             // Report (debug) data
@@ -212,6 +209,6 @@ namespace Parser {
     }
 
     void Parser::cleanup() {
-        // Internal::flushAntlrCache(); // ...maybe this isn't worth it?
+        // ...is this even needed anymore?
     }
 }

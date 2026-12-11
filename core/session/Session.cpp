@@ -71,7 +71,7 @@ namespace Session {
         return Parser::Parser(std::move(parserConfigs), std::move(parserHooks), this->env, this->cstCache.get());
     }
     void Session::resolveUnitImports(const File *sourceFile, CompilationUnitState &unitState,
-        const std::vector<Parser::ImportRequest> &imports, std::vector<SourceId> &worklist) {
+        const std::vector<Parser::ImportRequest> &imports, Common::Stack<SourceId> &worklist) {
         if (sourceFile == nullptr) {
             return;
         }
@@ -91,17 +91,20 @@ namespace Session {
         for (const Parser::ImportRequest &imp : imports) {
             if (imp.isExternal) {
                 const bool hasExternalDeps = this->env != nullptr &&
-                    (!this->env->localDeps.empty() || !this->env->onlineDeps.empty());
+                    (!(this->env->localDeps.empty()) || !(this->env->onlineDeps.empty()));
 
                 Diagnostic diag;
                 diag.file = sourceFile;
                 diag.range = imp.range;
-                if (hasExternalDeps) {
+                if (this->env != nullptr && this->env->build.flags.disableExternalModules) {
+                    USE_CODE(diag, Error, 600001);
+                } else {
+                    (void)hasExternalDeps;
+
+                    // TMP
                     diag.code = 1;
                     diag.message = "external resource inclusion is not supported yet.";
-                    diag.severity = Data::Diagnostics::Severity::Warning;
-                } else {
-                    USE_CODE(diag, Error, 600001);
+                    diag.severity = Data::Diagnostics::Severity::Error;
                 }
                 this->emitDiagnostic(diag);
 
@@ -151,7 +154,7 @@ namespace Session {
                 depUnit.dependents.push_back(sourceFile->id);
             }
 
-            worklist.push_back(depFile->id);
+            worklist.push(depFile->id);
 
             // Trigger relevant events
             if (this->hooks.onContextQueued != nullptr) {
@@ -166,19 +169,17 @@ namespace Session {
 
         Parser::Parser parser = this->createConfiguredParser();
 
-        std::vector<SourceId> worklist = this->entryPoints; // Copy entry points!
+        Common::Stack<SourceId> worklist(this->entryPoints); // Copy entry points!
         if (this->hooks.onContextQueued != nullptr) {
-            for (SourceId entryId : worklist) {
+            for (SourceId entryId : worklist.asSpan()) {
                 if (const File *entryFile = this->vfs->readFile(entryId)) {
                     this->hooks.onContextQueued(entryFile);
                 }
             }
         }
 
-        while (!worklist.empty()) {
-            const SourceId currentId = worklist.back();
-            worklist.pop_back();
-
+        SourceId currentId = 0;
+        while (worklist.tryPop(currentId)) {
             // Get the current file
             const File *file = this->vfs->readFile(currentId);
             if (file == nullptr) {
@@ -205,10 +206,9 @@ namespace Session {
                 }
 
                 // Add dependencies to the work list!
-                for (SourceId depId : unit.dependencies) {
-                    worklist.push_back(depId);
-
-                    if (this->hooks.onContextQueued != nullptr) {
+                worklist.pushRange(unit.dependencies);
+                if (this->hooks.onContextQueued != nullptr) {
+                    for (SourceId depId : unit.dependencies) {
                         if (const CompilationUnitState *depUnit = findUnit(this->units, depId);
                             depUnit != nullptr && !depUnit->isVisited && depUnit->file != nullptr) {
                             this->hooks.onContextQueued(depUnit->file);
@@ -224,7 +224,7 @@ namespace Session {
             unit.contentRevision = file->version;
 
             Parser::ParseResult result = parser.parse(file);
-            unit.hasSyntaxErrors = result.hasSyntaxErrors;
+            unit.hasSyntaxErrors = unit.hasSyntaxErrors || result.hasSyntaxErrors;
             unit.completedStage = Stage::Parser;
 
             // Reserve capacity BEFORE taking `currentUnit` reference so `this->units` cannot reallocate inside `resolveUnitImports`
@@ -344,6 +344,10 @@ namespace Session {
 
         // [STAGE 3] Transformer
         // Description: Lowers the AST and readies it for semantic analysis
+        // Note: Syntax errors are to be ignored during semantic analysis.
+        //      In order to catch as many errors as possible, clean sub-trees
+        //      need to be processed. 
+        //      As such, the transformer needs to lower valid subtrees
         if (this->configs.terminateAfter == Stage::Transformer) {
             return;
         }
@@ -365,6 +369,7 @@ namespace Session {
         // - alive & ghost symbol-probing (for functions, variables, and types)
 
         // [STAGE 4] Semantic
+        // NOTE: only valid subtrees are processed!
         if (this->configs.terminateAfter == Stage::Semantic) {
             return;
         }

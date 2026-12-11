@@ -22,24 +22,6 @@ namespace Console {
     namespace Internal {
         // Handle reports CLI outputs
         namespace Reports {
-            // Sanitise strings for console output
-            std::string sanitize(const std::string &str) {
-                std::string result;
-                result.reserve(str.length()); 
-
-                for (char c : str) {
-                    if (c == '{') {
-                        result += "{{";
-                    } else if (c == '}') {
-                        result += "}}";
-                    } else {
-                        result += c;
-                    }
-                }
-
-                return result;
-            }
-
             // Padding
             void padLeft(std::string& str, size_t min) {
                 if (str.size() < min) {
@@ -61,9 +43,6 @@ namespace Console {
                 bool shouldPrompt = true;
                 std::stringstream prompt;
                 auto out = [&channel, &color, &shouldColor](const std::string &data) {
-                    // {fmt}
-                    const std::string &final = sanitize(data);
-
                     if (lastChannel != channel) {
                         INTERNAL_C_OUT(std::flush, lastChannel);
                         lastChannel = channel;
@@ -71,9 +50,9 @@ namespace Console {
 
                     // Print to the chosen output channel
                     if (shouldColor) {
-                        INTERNAL_C_OUT(Console::Internal::color(final, color), channel);
+                        INTERNAL_C_OUT(Console::Internal::color(data, color), channel);
                     } else {
-                        INTERNAL_C_OUT(final, channel);
+                        INTERNAL_C_OUT(data, channel);
                     }
                 };
 
@@ -167,8 +146,7 @@ namespace Console {
                     std::string rawFrame = Source::extractRange(IndividualReport::path, IndividualReport::startLine, IndividualReport::endLine, paddedStart);
                     auto colorSrc = [&shouldColor](const std::string &str, const uint32_t clr) {
                         if (shouldColor) {
-                            const std::string &final = sanitize(str);
-                            return Console::Internal::color(final, clr);
+                            return Console::Internal::color(str, clr);
                         } else {
                             return str;
                         }
@@ -182,7 +160,8 @@ namespace Console {
                         << colorSrc(std::to_string(IndividualReport::startColumn + 1), Console::Internal::Color::gray)
                         << colorSrc(")", Console::Internal::Color::gray);
 
-                    if (IndividualReport::startLine != IndividualReport::endLine || IndividualReport::startColumn != IndividualReport::endColumn) {
+                    if ((IndividualReport::startLine != IndividualReport::endLine || IndividualReport::startColumn != IndividualReport::endColumn)
+                        && !rawFrame.empty()) {
                         IndividualReport::messageStream << colorSrc(":", Console::Internal::Color::gray);
 
                         std::string_view frameView = rawFrame;
