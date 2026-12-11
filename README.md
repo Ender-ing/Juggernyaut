@@ -42,7 +42,7 @@ Every allocation, ownership transfer, caching penalty, and memory cost must be s
   Test suites (enabled via `-DJUG_BUILD_TESTS=ON`) organized under `core`, `compiler`, `server`, and `package-manager`.
 - `/utility`:
   - `diag_codes` (`JugDiagnosticsCode`):
-    ANTLR4-based build-time generator that compiles `<zone>.diag` files into `DiagCodes.hpp`.
+    Build-time generator that compiles `<zone>.diag` files into `DiagCodes.hpp`.
   - `libraries`:
     Cross-project shared libraries:
     - `common` (`JuggernyautCommonLibrary`): Common headers, string/vector utilities, multicast events, `ProgressTracker`, and crash breadcrumb handlers.
@@ -56,7 +56,6 @@ Every allocation, ownership transfer, caching penalty, and memory cost must be s
 - **C++23 compiler**: MSVC, Clang, or GCC `>= 13.0`
 - **Python 3**
 - **Node.js & npm**: Required at configure/build time to generate the Tree-sitter parser (`extensions/tree-sitter-jug/src/parser.c`)
-- **Java 11+**: Required by ANTLR4 to generate `utility/diag_codes`
 - **Git `patch`** (and **PowerShell** + Windows SDK `rc.exe` on Windows)
 - **Doxygen** & **`npx`** *(optional)*: Required to build API documentation via `jug-api-docs`
 

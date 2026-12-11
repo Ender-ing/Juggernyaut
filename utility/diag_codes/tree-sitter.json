@@ -1,0 +1,26 @@
+{
+  "grammars": [
+    {
+      "name": "diag_codes",
+      "camelcase": "DiagCodes",
+      "scope": "source.diag",
+      "path": ".",
+      "file-types": [
+        "diag"
+      ]
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Juggernyaut diagnostic codes (.diag) grammar for tree-sitter"
+  },
+  "bindings": {
+    "c": true,
+    "go": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false
+  }
+}

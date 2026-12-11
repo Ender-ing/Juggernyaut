@@ -212,6 +212,6 @@ namespace Parser {
     }
 
     void Parser::cleanup() {
-        // Internal::flushAntlrCache(); // ...maybe this isn't worth it?
+        // ...is this even needed anymore?
     }
 }

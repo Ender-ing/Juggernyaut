@@ -10,7 +10,7 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF)
 
-# Fix ANTLR4-related glitch on Windows
+# Fix min/max macro definition on Windows
 if (MSVC)
     add_compile_definitions(NOMINMAX)
 endif()
