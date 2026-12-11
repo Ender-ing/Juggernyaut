@@ -54,7 +54,7 @@ jobs:
 
     - name: Install dependencies
       run: |
-        brew install --formula cmake --quiet
+        brew install --formula cmake ninja --quiet
 
     - name: Install Qt Installer Framework (IFW)
       if: inputs.bundle_binaries && (inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64')
@@ -70,7 +70,7 @@ jobs:
 
     - name: Configure CMake
       run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
+        cmake .. -G Ninja -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
           -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/mac-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake" \
           -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
       working-directory: .build

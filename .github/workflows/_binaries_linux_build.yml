@@ -55,7 +55,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update -o Acquire::Retries=3
-        sudo apt-get install -y --fix-missing build-essential cmake valgrind
+        sudo apt-get install -y --fix-missing build-essential cmake ninja-build valgrind
 
     - name: Install dependencies (64-bit)
       if: inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64'
@@ -99,7 +99,7 @@ jobs:
     - name: Configure CMake
       if: inputs.build_platform_name != 'x86_32' && inputs.build_platform_name != 'arm32'
       run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
+        cmake .. -G Ninja -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
           -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-${{inputs.build_platform_name}}-on-${{inputs.build_platform_name}}.cmake" \
           -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
       working-directory: .build
@@ -107,7 +107,7 @@ jobs:
     - name: Configure CMake (32-bit)
       if: inputs.build_platform_name == 'x86_32'
       run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
+        cmake .. -G Ninja -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
           -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-x86_32-on-x86_64.cmake" \
           -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
       working-directory: .build
@@ -115,7 +115,7 @@ jobs:
     - name: Configure CMake (ARM 32-bit)
       if: inputs.build_platform_name == 'arm32'
       run: |
-        cmake .. -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
+        cmake .. -G Ninja -DCMAKE_BUILD_TYPE=${{inputs.build_mode}} \
           -DCMAKE_TOOLCHAIN_FILE="../.cmake/target-configs/linux-arm32-on-arm64.cmake" \
           -DJUG_RELEASE_VERSION="${{inputs.release_version}}" -DJUG_BUILD_TESTS=${{inputs.run_tests}}
       working-directory: .build
