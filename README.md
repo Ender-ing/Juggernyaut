@@ -173,6 +173,24 @@ Diagnostic definitions live in `<zone>.diag` files and are compiled at build tim
         - [ ] External library source inclusion
       - [ ] Symbol referencing
     - [ ] `export` statement *(grammar complete; AST lowering pending)*
+  - [ ] CST-to-AST Lowering Rules (`/core/parser/rules` + `ASTNode.hpp`)
+    - [x] Scopes & base terminals: `prog` (`Program`), `generic_block` (`Block`), `identifier` (`Identifier`), `lit_string` (`StringLiteral`)
+    - [x] Module imports & test statements: `stat_import` / `import_discrete` / `import_encapsulate` / `import_library` (`ImportStmt`, `ImportLibrary`), `stat_silly` (`SillyStmt`)
+    - [ ] **Phase 1** *(minimum set to start working on Transformer & Semantic stages)*
+      - [ ] Core literals: `lit_boolean` (`BoolLiteral`); `lit_number` (`PassThrough`) + `lit_int`, `lit_float`, `lit_num_rep` (`NumberLiteral`)
+      - [ ] Base type specs: `type_spec` base type identifier (`TypeSpec`)
+      - [ ] Modifiers & exports: `modifiers` / `mod_export` (`Exported` flag) and `stat_export` / `export_discrete` (`ExportStmt`)
+      - [ ] Data declarations: `decl_data` + `data_storage` (`let`, `const`, `ref` -> `DataDecl`); `data_item` + `data_details` (`PassThrough` -> `DataItem`)
+      - [ ] Function declarations: `decl_function` + `function_details` (`PassThrough` -> `FuncDecl`); `function_argument` + `argument_state` (`FuncParam`)
+      - [ ] Core expressions: `expr_grouped` & `expr_list` (`PassThrough`); `expr_prefix` / `expr_postfix` + `op_prefix` / `op_postfix` (`UnaryExpr`); `expr_priority_high`, `expr_multiplicative`, `expr_additive`, `expr_priority_low`, `expr_comparison`, `expr_logical`, `expr_assign` + `op_*` (`BinaryExpr`); `expr_call` (`CallExpr`); `expr_member` (`MemberExpr`)
+      - [ ] Core statements: `stat_expr` (`ExprStmt`), `stat_return` (`ReturnStmt`), `stat_if` (`IfStmt`)
+    - [ ] **Phase 2** *(Full Grammar Coverage)*
+      - [ ] Compile-time `@` directives: `directive` via `bindPrefixNode` (`Directive`)
+      - [ ] Remaining literals & indexing: `lit_char` (`CharLiteral`), `lit_array` (`ArrayLiteral`), `expr_index` (`IndexExpr`)
+      - [ ] Parameterized & array types: `type_spec` generic arguments (`internalTypes`, `internalConsts`) and array `dims`
+      - [ ] Type & abstract aliases: `decl_type` + `type_alias`, `abstract_alias` (`TypeDecl`)
+      - [ ] External FFI bindings: `stat_bind`, `bind_block`, `bind_item` (`BindBlock` / `BindItem`)
+      - [ ] Loops, `switch` & jumps: `stat_iteration` (`while`, `do`–`while`, `for`, `for`–`in`), `stat_switch` / `switch_arm`, and `stat_end` (`end`), `stat_skip` (`skip`), `stat_fall` (`fall`)
   - [ ] Transformer
     > Diagnostics: Lowering diagnostics (`3xxxxx`).
     >
