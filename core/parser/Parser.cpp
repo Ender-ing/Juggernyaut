@@ -24,9 +24,6 @@
 #include "rules/JugASTMapper.hpp"
 #include "visitors/CSTVisitor.hpp"
 
-// Grab tree sitter language
-extern "C" const TSLanguage* tree_sitter_jug(void); 
-
 namespace Parser {
     // Handle tree sitter parseer
     namespace Internal {
@@ -40,7 +37,7 @@ namespace Parser {
             (void)allocatorInit;
             #endif
 
-            thread_local auto tsParser = ts::Parser::create(ts::Language{tree_sitter_jug()});
+            thread_local auto tsParser = ts::Parser::create(Rules::getJugLanguage());
             return tsParser;
         }
         static Visitors::CSTVisitor& getCSTVisitor() {
@@ -48,7 +45,7 @@ namespace Parser {
             return visitor;
         }
         static Lowering::ASTBuilder& getASTBuilder() {
-            thread_local Lowering::ASTBuilder builder(&Rules::getJugLoweringTable(ts::Language{tree_sitter_jug()}));
+            thread_local Lowering::ASTBuilder builder(&Rules::getJugLoweringTable());
             return builder;
         }
     }
