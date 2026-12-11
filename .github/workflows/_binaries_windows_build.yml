@@ -118,7 +118,7 @@ jobs:
 
     - name: Install (optional)
       if: inputs.bundle_binaries
-      run: cmake --install . --config ${{inputs.build_mode}} --parallel --verbose
+      run: cmake --install . --config ${{inputs.build_mode}} --verbose
       working-directory: .build
 
     - name: Package Native Installer (optional)
