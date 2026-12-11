@@ -64,7 +64,7 @@ namespace Data::Parser {
 
             // Live Ancestor Queries
             // (valid inside `onEnter` AND `onLeave`)
-            [[nodiscard]] uint32_t depth() const noexcept;;
+            [[nodiscard]] uint32_t depth() const noexcept;
             [[nodiscard]] ASTNodeId parentId() const noexcept;
             [[nodiscard]] const ASTNode* parentNode(const AST &ast) const noexcept;
 
@@ -75,12 +75,10 @@ namespace Data::Parser {
             [[nodiscard]] ASTNodeId findAncestor(const AST &ast, Pred &&pred) const {
                 const ASTNode * const nodes = ast.nodes.data();
                 const size_t total = ast.nodes.size();
-                for (const Frame &frame : this->stack.topToBottom()) {
-                    if (frame.parentId < total && pred(frame.parentId, nodes[frame.parentId])) {
-                        return frame.parentId;
-                    }
-                }
-                return INVALID_AST_NODE_ID;
+                const Frame *match = this->stack.findTop([&](const Frame &frame) {
+                    return frame.parentId < total && pred(frame.parentId, nodes[frame.parentId]);
+                });
+                return (match != nullptr) ? match->parentId : INVALID_AST_NODE_ID;
             }
 
             // Primary Consumer Walk

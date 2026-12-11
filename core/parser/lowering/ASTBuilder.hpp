@@ -45,12 +45,12 @@ namespace Parser::Lowering {
     //      runs `rule.onEnter(*this, ...)`, and pushes an `ASTFrame`.
     //    - `PassThrough`: Emits no frame; updates `activeForwardedField` (saved on `forwardedFieldStack`).
     //    - `MutateParent`: Stamps `astKind`, `subKind` (respecting `clobberSubKind`), and `flags` onto
-    //      `astStack.back()` (guarded by `targetParent`) and runs `rule.onEnter`.
-    //    - `MutateNext`: Stages `subKind` and `flags` on `astStack.back()` for the next sibling `EmitNode`.
+    //      `astStack.top()` (guarded by `targetParent`) and runs `rule.onEnter`.
+    //    - `MutateNext`: Stages `subKind` and `flags` on `astStack.top()` for the next sibling `EmitNode`.
     //    - `Ignore` / `Unhandled`: Returns `true` (handled) or `false` (unhandled; `onValidLeave` skipped).
     //
     // 3. Error recovery (`onSyntaxError` <- `CSTVisitor`):
-    //    Sets `ASTFlags::HasError` on `astStack.back()` while preserving its `ASTKind` (so valid
+    //    Sets `ASTFlags::HasError` on `astStack.top()` while preserving its `ASTKind` (so valid
     //    children/bodies remain usable by IDE/semantic passes), clears unconsumed prefix staging,
     //    and appends an isolated `ASTKind::Dirty` child covering the broken span.
     //

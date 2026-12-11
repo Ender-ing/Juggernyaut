@@ -37,12 +37,16 @@ namespace Parser::Lowering {
         return id;
     }
     void ASTBuilder::finalizeFrame(ts::Node node, const SymbolRule &rule) {
-        const ASTFrame *topFrame = this->astStack.tryTop();
-        if (this->ast == nullptr || topFrame == nullptr || topFrame->nodeId != node.getID()) {
+        if (this->ast == nullptr) {
             return;
         }
 
-        ASTFrame frame = this->astStack.popValue();
+        ASTFrame frame{};
+        if (!this->astStack.popIf(frame, [id = node.getID()](const ASTFrame &f) noexcept {
+                return f.nodeId == id;
+            })) {
+            return;
+        }
         const size_t start = frame.pendingStart;
         std::span<ASTNode> children = this->astPendingChildren.sliceFrom(start);
 
@@ -276,20 +280,21 @@ namespace Parser::Lowering {
         }
     }
     void ASTBuilder::onValidLeave(ts::Node node) {
-        if (this->table == nullptr || this->cstStack.empty()) {
+        ActiveCSTEntry active{};
+        if (this->table == nullptr || !this->cstStack.tryPop(active)) {
             return;
         }
 
-        const ActiveCSTEntry active = this->cstStack.popValue();
-
         const SymbolRule &rule = *active.rule;
         if (rule.op == LoweringOp::PassThrough) {
-            if (const ForwardedFieldFrame *fwd = this->forwardedFieldStack.tryTop();
-                fwd != nullptr && fwd->nodeId == node.getID()) {
-                const ts::FieldId restored = fwd->prevField;
-                this->forwardedFieldStack.pop();
+            if (ForwardedFieldFrame fwd{};
+                this->forwardedFieldStack.popIf(fwd,
+                    [id = node.getID()](const ForwardedFieldFrame &f) noexcept {
+                        return f.nodeId == id;
+                    }
+                )) {
                 if (ASTFrame *parent = this->astStack.tryTop()) {
-                    parent->activeForwardedField = restored;
+                    parent->activeForwardedField = fwd.prevField;
                 }
             }
         }

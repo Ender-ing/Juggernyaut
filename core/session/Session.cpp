@@ -178,9 +178,8 @@ namespace Session {
             }
         }
 
-        while (!worklist.empty()) {
-            const SourceId currentId = worklist.popValue();
-
+        SourceId currentId = 0;
+        while (worklist.tryPop(currentId)) {
             // Get the current file
             const File *file = this->vfs->readFile(currentId);
             if (file == nullptr) {
@@ -207,10 +206,9 @@ namespace Session {
                 }
 
                 // Add dependencies to the work list!
-                for (SourceId depId : unit.dependencies) {
-                    worklist.push(depId);
-
-                    if (this->hooks.onContextQueued != nullptr) {
+                worklist.pushRange(unit.dependencies);
+                if (this->hooks.onContextQueued != nullptr) {
+                    for (SourceId depId : unit.dependencies) {
                         if (const CompilationUnitState *depUnit = findUnit(this->units, depId);
                             depUnit != nullptr && !depUnit->isVisited && depUnit->file != nullptr) {
                             this->hooks.onContextQueued(depUnit->file);

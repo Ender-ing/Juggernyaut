@@ -148,5 +148,67 @@ namespace Common {
             [[nodiscard]] constexpr auto topToBottom() const noexcept {
                 return std::views::reverse(this->entries);
             }
+
+            // Extended functionality
+
+            // Bulk-pushes `items` in order (single capacity check + bulk copy)
+            constexpr void pushRange(std::span<const T> items) {
+                this->entries.insert(this->entries.end(), items.begin(), items.end());
+            }
+            // Bulk-pushes `items` in reverse order (so `popValue()` visits `items[0]` first in pre-order DFS)
+            constexpr void pushRangeReverse(std::span<const T> items) {
+                this->entries.insert(this->entries.end(), items.rbegin(), items.rend());
+            }
+
+            // Moves and pops the top element into `out`, returning false when empty
+            [[nodiscard]] constexpr bool tryPop(T &out) noexcept(std::is_nothrow_move_assignable_v<T>) {
+                if (this->entries.empty()) {
+                    return false;
+                }
+                out = std::move(this->entries.back());
+                this->entries.pop_back();
+                return true;
+            }
+            // Discards the top element and returns true only if `pred(top())` holds
+            template <typename Pred>
+            constexpr bool popIf(Pred &&pred) noexcept(std::is_nothrow_invocable_v<Pred, const T&>) {
+                if (this->entries.empty() || !pred(std::as_const(this->entries.back()))) {
+                    return false;
+                }
+                this->entries.pop_back();
+                return true;
+            }
+            // Moves and pops the top element into `out` only if `pred(top())` holds
+            template <typename Pred>
+            [[nodiscard]] constexpr bool popIf(T &out, Pred &&pred) noexcept(
+                std::is_nothrow_invocable_v<Pred, const T&> && std::is_nothrow_move_assignable_v<T>
+            ) {
+                if (this->entries.empty() || !pred(std::as_const(this->entries.back()))) {
+                    return false;
+                }
+                out = std::move(this->entries.back());
+                this->entries.pop_back();
+                return true;
+            }
+
+            // Returns a pointer to the innermost (top-most) element satisfying `pred`, or `nullptr`
+            template <typename Pred>
+            [[nodiscard]] constexpr T* findTop(Pred &&pred) {
+                for (auto it = this->entries.rbegin(); it != this->entries.rend(); ++it) {
+                    if (pred(*it)) {
+                        return &(*it);
+                    }
+                }
+                return nullptr;
+            }
+            template <typename Pred>
+            [[nodiscard]] constexpr const T* findTop(Pred &&pred) const {
+                for (auto it = this->entries.rbegin(); it != this->entries.rend(); ++it) {
+                    if (pred(*it)) {
+                        return &(*it);
+                    }
+                }
+                return nullptr;
+            }
     };
 }

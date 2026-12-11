@@ -89,10 +89,10 @@ namespace Parser::Visitors {
         this->emitDiagnostic(diag);
     }
     void CSTVisitor::finalizeUnusedFrame(ts::Node node) {
-        if (this->unusedStack.empty()) {
+        UnusedFrame frame{};
+        if (!this->unusedStack.tryPop(frame)) {
             return;
         }
-        const UnusedFrame frame = this->unusedStack.popValue();
         const size_t start = frame.pendingStart;
         const auto unusedCapReached = [this]() noexcept {
             return this->configs.maxUnusedCSTNodeDiagnostics > 0u &&
@@ -268,10 +268,10 @@ namespace Parser::Visitors {
         return action;
     }
     void CSTVisitor::onLeave(ts::Node node) {
-        if (this->traversalStack.empty()) {
+        TraversalTag tag{};
+        if (!this->traversalStack.tryPop(tag)) {
             return;
         }
-        const TraversalTag tag = this->traversalStack.popValue();
         if (tag == TraversalTag::ExtraScope) {
             this->extraDepth = 0u;
             return;
