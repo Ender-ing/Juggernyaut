@@ -31,6 +31,7 @@ jobs:
   build-binaries-on-macos:
     name: macOS ${{inputs.build_platform_name}}
     runs-on: ${{inputs.mac_system}}
+    timeout-minutes: 60
 
     steps:
     - name: Checkout code

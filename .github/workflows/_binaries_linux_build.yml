@@ -31,6 +31,7 @@ jobs:
   build-binaries-on-ubuntu:
     name: Linux ${{inputs.build_platform_name}}
     runs-on: ${{inputs.linux_system}}
+    timeout-minutes: 60
 
     steps:
     - name: Checkout code
@@ -65,6 +66,7 @@ jobs:
 
     - name: Setup ccache
       if: ${{ !inputs.security_analysis }}
+      timeout-minutes: 20
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-${{ inputs.build_platform_name }}-${{ inputs.build_mode }}
