@@ -31,6 +31,7 @@ jobs:
   build-binaries-on-macos:
     name: macOS ${{inputs.build_platform_name}}
     runs-on: ${{inputs.mac_system}}
+    timeout-minutes: 60
 
     steps:
     - name: Checkout code
@@ -68,10 +69,12 @@ jobs:
 
     - name: Setup ccache
       if: ${{ !inputs.security_analysis }}
+      timeout-minutes: 20
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: ccache-${{ runner.os }}-${{ inputs.build_platform_name }}-${{ inputs.build_mode }}
         max-size: 1G
+        install: binary
 
     - name: Install Qt Installer Framework (IFW)
       if: inputs.bundle_binaries && (inputs.build_platform_name == 'x86_64' || inputs.build_platform_name == 'arm64')

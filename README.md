@@ -1,5 +1,12 @@
 # Juggernyaut
 
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)
+![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/Ender-ing/Juggernyaut?include_prereleases)](https://github.com/Ender-ing/Juggernyaut/releases/latest)
+[![Build](https://github.com/Ender-ing/Juggernyaut/actions/workflows/binaries.yml/badge.svg)](https://github.com/Ender-ing/Juggernyaut/actions/workflows/binaries.yml)
+
+[![Get it from Microsoft](https://get.microsoft.com/images/en-us%20dark.svg)](https://apps.microsoft.com/detail/9MV0ZHXCJHM2?mode=direct&cid=github)
+
 Juggernyaut is an experimental, statically managed, general-purpose systems language prioritizing zero-hidden-overhead.
 Every allocation, ownership transfer, caching penalty, and memory cost must be syntactically visible.
 *Writing efficient code should be easy, and writing inefficient code should be tedious.*
